@@ -11,7 +11,9 @@ test("publishes only the reporting window and state counts", () => {
   assert.deepEqual(readStateBalance(empty), empty);
 });
 
-test("rejects impossible dates and reversed windows", () => {
+test("rejects malformed dates, impossible dates, and reversed windows", () => {
+  assert.equal(readStateBalance({ ...feed, from: "11/28/2026" }), null);
+  assert.equal(readStateBalance({ ...feed, through: "2026-1-5" }), null);
   assert.equal(readStateBalance({ ...feed, from: "2026-02-29" }), null);
   assert.equal(readStateBalance({ ...feed, through: "2026-11-27" }), null);
 });
