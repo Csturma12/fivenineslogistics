@@ -1,9 +1,7 @@
 import { readStateBalance } from "@/lib/state-balance"
 
 export async function GET(request: Request) {
-  if (process.env.VERCEL_ENV !== "preview" && process.env.NODE_ENV !== "development") {
-    return new Response(null, { status: 404 })
-  }
+  // The signed-out portal pages publish the reporting window and state totals.
   if (new URL(request.url).search) return new Response(null, { status: 400 })
   const base = process.env.FREIGHT_DASHBOARD_URL
   const key = process.env.FREIGHT_DASHBOARD_PUBLISHABLE_KEY
