@@ -6,6 +6,8 @@ function publicTruck(row: unknown) {
     || (equipment !== null && typeof equipment !== "string") || (status !== "Booked" && status !== "In transit")) {
     return null
   }
+  const day = new Date(deliveryDate + "T00:00:00Z")
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== deliveryDate) return null
   return { city, state, deliveryDate, equipment, status }
 }
 
