@@ -1,7 +1,15 @@
-export async function GET(request: Request) {
-  if (process.env.VERCEL_ENV !== "preview" && process.env.NODE_ENV !== "development") {
-    return new Response(null, { status: 404 })
+function publicTruck(row: unknown) {
+  if (typeof row !== "object" || row === null) return null
+  const { city, state, deliveryDate, equipment, status } = row as Record<string, unknown>
+  if (typeof city !== "string" || !city.trim() || typeof state !== "string" || !/^[A-Z]{2}$/.test(state)
+    || typeof deliveryDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)
+    || (equipment !== null && typeof equipment !== "string") || (status !== "Booked" && status !== "In transit")) {
+    return null
   }
+  return { city, state, deliveryDate, equipment, status }
+}
+
+export async function GET(request: Request) {
   if (new URL(request.url).search) return new Response(null, { status: 400 })
   const base = process.env.FREIGHT_DASHBOARD_URL
   const key = process.env.FREIGHT_DASHBOARD_PUBLISHABLE_KEY
@@ -11,8 +19,9 @@ export async function GET(request: Request) {
         headers: { apikey: key }, next: { revalidate: 30 }, signal: AbortSignal.timeout(10000),
       })
       if (response.ok) {
-        const trucks = await response.json()
-        if (Array.isArray(trucks)) {
+        const rows: unknown = await response.json()
+        const trucks = Array.isArray(rows) ? rows.map(publicTruck) : null
+        if (trucks && !trucks.includes(null)) {
           return Response.json(trucks, { headers: { "Cache-Control": "public, max-age=0, s-maxage=30" } })
         }
       }
