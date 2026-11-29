@@ -369,7 +369,7 @@ export default function Page() {
           </div>
           <div className="col-span-full min-w-0">
             <FreightLaneMap />
-            {process.env.VERCEL_ENV === "preview" && <TopPickupOrigins />}
+            <TopPickupOrigins />
           </div>
         </section>
         <section className="closing-section">
