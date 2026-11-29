@@ -117,7 +117,7 @@ export async function PortalEntry({ role }: { role: PortalRole }) {
         <EmptyTrucks />
         <FreightStateBalance />
         <PickupDemand />
-        {process.env.VERCEL_ENV === "preview" && <LaneBoard />}
+        <LaneBoard />
       </section>
       <SiteFooter />
     </main>

@@ -1,7 +1,6 @@
 import { readLaneBoard } from "@/lib/lane-board"
 
 export async function GET(request: Request) {
-  if (process.env.VERCEL_ENV !== "preview") return new Response(null, { status: 404 })
   if (new URL(request.url).search) return new Response(null, { status: 400 })
   const base = process.env.FREIGHT_DASHBOARD_URL
   const key = process.env.FREIGHT_DASHBOARD_PUBLISHABLE_KEY
