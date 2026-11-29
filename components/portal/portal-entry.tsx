@@ -6,6 +6,7 @@ import { FreightLaneMap } from "@/components/freight-lane-map";
 import { EmptyTrucks } from "./empty-trucks";
 import { FreightStateBalance } from "./freight-state-balance";
 import { PickupDemand } from "./pickup-demand";
+import { LaneBoard } from "./lane-board";
 import { FiveNinesMark } from "@/components/five-nines-mark";
 import { FiveNinesFlatbedMark } from "@/components/five-nines-flatbed-mark";
 import { portalIdentity, profileFor } from "@/lib/portal-service";
@@ -116,6 +117,7 @@ export async function PortalEntry({ role }: { role: PortalRole }) {
         <EmptyTrucks />
         <FreightStateBalance />
         <PickupDemand />
+        <LaneBoard />
       </section>
       <SiteFooter />
     </main>
