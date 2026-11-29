@@ -21,6 +21,7 @@ import { CapabilityExplorer } from "@/components/capability-explorer";
 import { FiveNinesStandard } from "@/components/five-nines-standard";
 import { MissionCriticalExecutions } from "@/components/mission-critical-executions";
 import { FreightLaneMap } from "@/components/freight-lane-map";
+import { TopPickupOrigins } from "@/components/portal/pickup-demand";
 import { site } from "@/lib/site";
 export const metadata: Metadata = {
   title:
@@ -366,7 +367,10 @@ export default function Page() {
               One point of contact across every leg.
             </div>
           </div>
-          <FreightLaneMap />
+          <div className="col-span-full min-w-0">
+            <FreightLaneMap />
+            {process.env.VERCEL_ENV === "preview" && <TopPickupOrigins />}
+          </div>
         </section>
         <section className="closing-section">
           <div className="design-container closing-inner">

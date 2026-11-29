@@ -1,6 +1,7 @@
 "use client"
 
 import useSWR from "swr"
+import Link from "next/link"
 import type { PickupDemandFeed } from "@/lib/pickup-demand"
 
 const dayLabel = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" })
@@ -12,8 +13,40 @@ async function fetchPickups(url: string): Promise<PickupDemandFeed> {
   return response.json()
 }
 
+function usePickupDemand() {
+  return useSWR("/api/pickup-demand", fetchPickups, { refreshInterval: 60_000 })
+}
+
+export function TopPickupOrigins() {
+  const { data, error } = usePickupDemand()
+  const top = (data?.origins ?? []).map(({ city, state, counts }) => ({
+    origin: [city, state].filter(Boolean).join(", ") || "Unknown origin",
+    total: counts.reduce((sum, count) => sum + count, 0),
+  })).sort((a, b) => b.total - a.total || a.origin.localeCompare(b.origin)).slice(0, 3)
+
+  return (
+    <section aria-labelledby="top-pickup-origins" className="mt-5 rounded-lg border border-border bg-card p-5 sm:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <div>
+          <h3 id="top-pickup-origins" className="text-xl font-semibold tracking-tight">Top pickup origins</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Five Nines booked pickups{data && <> · {dateLabel.formatRange(new Date(data.days[0] + "T00:00:00Z"), new Date(data.days[6] + "T00:00:00Z"))}</>}</p>
+        </div>
+        <Link href="/portal/customer#pickup-demand-title" className="text-sm font-semibold text-blue-800 underline underline-offset-4">View full pickup table</Link>
+      </div>
+      {error && <p role="status" className="mt-4 text-sm">{data ? "Showing the last available update." : "Pickup demand is temporarily unavailable."}</p>}
+      {!data && !error && <p role="status" className="mt-4 text-sm">Loading booked pickups…</p>}
+      {data && (top.length ? <ol className="mt-4 grid gap-2 sm:grid-cols-3">
+        {top.map(({ origin, total }) => <li key={origin} className="flex items-center justify-between gap-3 rounded-md bg-slate-50 px-4 py-3">
+          <span className="text-sm font-medium">{origin}</span>
+          <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-teal-800">{total} {total === 1 ? "pickup" : "pickups"}</span>
+        </li>)}
+      </ol> : <p className="mt-4 text-sm">No booked pickups in this window.</p>)}
+    </section>
+  )
+}
+
 export function PickupDemand() {
-  const { data, error } = useSWR("/api/pickup-demand", fetchPickups, { refreshInterval: 60_000 })
+  const { data, error } = usePickupDemand()
   const days = (data?.days ?? []).map(day => new Date(day + "T00:00:00Z"))
   const origins = data?.origins ?? []
   const totals = days.map((_, index) => origins.reduce((sum, row) => sum + row.counts[index], 0))
