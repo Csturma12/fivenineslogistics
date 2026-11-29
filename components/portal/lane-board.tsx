@@ -2,6 +2,7 @@
 
 import useSWR from "swr"
 import { useRef, useState } from "react"
+import { Truck } from "lucide-react"
 import { useRequestCapacity } from "@/components/request-capacity-panel"
 import type { LaneBoardFeed } from "@/lib/lane-board"
 import { PickupDemand } from "./pickup-demand"
@@ -42,6 +43,10 @@ export function PickupLaneBoard() {
               : days.length > 0 && <> · {labelDate.formatRange(days[0].date, days[days.length - 1].date)}</>}
             {lanes.length > 0 && ". Select a daily count to request capacity."}
           </p>
+          {lanes.length > 0 && <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+            <Truck aria-hidden="true" size={18} className="shrink-0 text-purple-700" />
+            Purple counts indicate a Five Nines truck getting empty nearby.
+          </p>}
           {selection && <button type="button" onClick={() => { setSelection(null); headingRef.current?.focus() }}
             className="mt-2 text-sm font-semibold text-blue-800 underline underline-offset-4">Show all lanes</button>}
         </header>
@@ -58,7 +63,7 @@ export function PickupLaneBoard() {
                 </th>)}
                 <th scope="col" className="px-4 text-left">Equipment</th>
               </tr></thead>
-              <tbody>{lanes.map(({ origin, destination, counts, equipment }) =>
+              <tbody>{lanes.map(({ origin, destination, counts, matchDays, equipment }) =>
                 <tr key={JSON.stringify([origin, destination])} className="border-t border-border">
                   <th scope="row" className="sticky left-0 bg-card px-4 py-2 text-left font-medium">
                     {origin || "Unknown origin"}<span className="block text-xs text-muted-foreground">→ {destination || "Unknown destination"}</span>
@@ -66,12 +71,14 @@ export function PickupLaneBoard() {
                   {!selection && <td className="px-2 text-center font-semibold">{counts.reduce((sum, count) => sum + count, 0)}</td>}
                   {columns.map(({ iso, index }) => {
                     const count = counts[index]
+                    const nearbyTruck = matchDays?.[index] ?? false
                     return (
                       <td key={iso} className="px-2 text-center">
                         {count > 0 ? (
-                          <button type="button" className="min-h-8 min-w-8 cursor-pointer rounded bg-teal-100 px-2 font-semibold text-teal-900 hover:bg-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2"
-                            aria-label={`Request capacity for ${count} ${count === 1 ? "pickup" : "pickups"} from ${origin || "unknown origin"} to ${destination || "unknown destination"} on ${iso}`}
+                          <button type="button" className={`inline-flex min-h-8 min-w-8 cursor-pointer items-center justify-center gap-1 rounded px-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 ${nearbyTruck ? "bg-purple-700 text-white hover:bg-purple-800" : "bg-teal-100 text-teal-900 hover:bg-teal-200"}`}
+                            aria-label={`Request capacity for ${count} ${count === 1 ? "pickup" : "pickups"} from ${origin || "unknown origin"} to ${destination || "unknown destination"} on ${iso}${nearbyTruck ? ", Five Nines truck getting empty nearby" : ""}`}
                             onClick={() => openLane({ origin, destination, pickupDate: iso })}>
+                            {nearbyTruck && <Truck aria-hidden="true" size={14} />}
                             {count}
                           </button>
                         ) : <span className="text-muted-foreground">0</span>}
