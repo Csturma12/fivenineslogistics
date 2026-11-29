@@ -46,7 +46,7 @@ export function TopPickupOrigins() {
   )
 }
 
-export function PickupDemand() {
+export function PickupDemand({ onSelectPickup }: { onSelectPickup: (origin: string, date: string) => void }) {
   const { data, error } = usePickupDemand()
   const headingRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -79,6 +79,7 @@ export function PickupDemand() {
         <h2 ref={headingRef} id="pickup-demand-title" className="text-2xl font-semibold tracking-tight">Where and when trucks are needed</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Five Nines booked pickups by origin{data && <> · {dateLabel.formatRange(days[0], days[days.length - 1])}</>}
+          {origins.length > 0 && ". Select a daily count to see lanes from that origin."}
         </p>
       </header>
       {error && <p role="status" className="p-5 text-sm">{data ? "Showing the last available update." : "Pickup demand is temporarily unavailable."}</p>}
@@ -97,17 +98,27 @@ export function PickupDemand() {
             </tr>
           </thead>
           <tbody>
-            {origins.map(({ city, state, counts }) => (
-              <tr key={`${city},${state}`} className="border-t border-border">
-                <th scope="row" className="sticky left-0 bg-card px-4 py-2 text-left font-medium">{[city, state].filter(Boolean).join(", ") || "Unknown origin"}</th>
-                {counts.map((count, i) => (
-                  <td key={data.days[i]} className="px-2 py-2 text-center">
-                    <span className={count ? "inline-block min-w-6 rounded bg-teal-100 px-1.5 py-0.5 font-semibold text-teal-900" : "text-muted-foreground"}>{count}</span>
-                  </td>
-                ))}
-                <td className="px-4 text-right font-semibold">{counts.reduce((sum, count) => sum + count, 0)}</td>
-              </tr>
-            ))}
+            {origins.map(({ city, state, counts }) => {
+              const origin = [city, state].filter(Boolean).join(", ")
+              return (
+                <tr key={`${city},${state}`} className="border-t border-border">
+                  <th scope="row" className="sticky left-0 bg-card px-4 py-2 text-left font-medium">{origin || "Unknown origin"}</th>
+                  {counts.map((count, i) => (
+                    <td key={data.days[i]} className="px-2 py-2 text-center">
+                      {count > 0 ? (
+                        <button type="button" aria-controls="portal-lane-board"
+                          aria-label={`Show lanes from ${origin || "unknown origin"} on ${data.days[i]}`}
+                          onClick={() => onSelectPickup(origin, data.days[i])}
+                          className="min-h-8 min-w-8 cursor-pointer rounded bg-teal-100 px-2 font-semibold text-teal-900 hover:bg-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2">
+                          {count}
+                        </button>
+                      ) : <span className="text-muted-foreground">0</span>}
+                    </td>
+                  ))}
+                  <td className="px-4 text-right font-semibold">{counts.reduce((sum, count) => sum + count, 0)}</td>
+                </tr>
+              )
+            })}
           </tbody>
           <tfoot className="border-t border-border font-semibold">
             <tr>
