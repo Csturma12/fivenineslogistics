@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
 import { ArrowUpRight, MapPin, MoveRight } from "lucide-react"
 import { useRequestCapacity } from "@/components/request-capacity-panel"
@@ -95,6 +95,9 @@ export function FreightLaneMap() {
   const allLanes = data?.lanes ?? emptyLanes
   const period = data ? feedPeriod(data) : ""
   const { openLane } = useRequestCapacity()
+  const request = useCallback((lane: FreightLane) => {
+    openLane({ origin: cityLabel(lane.origin), destination: cityLabel(lane.destination) })
+  }, [openLane])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [status, setStatus] = useState<MapStatus>(MAPS_KEY ? "loading" : "unavailable")
   const mapEl = useRef<HTMLDivElement>(null)
@@ -183,6 +186,12 @@ export function FreightLaneMap() {
       const position = market.origin.position
       if (!position) continue
       const title = `${laneTitle(market)}: ${market.shipments} shipments`
+      const requestMarket = () => {
+        setSelectedId(market.id)
+        request(market)
+      }
+      // Keep the larger market's pin above nearby pins at national zoom.
+      const pinOrder = (selected: boolean) => selected ? 2_147_483_647 : market.shipments
       let setSelected: (on: boolean) => void
 
       if (Advanced) {
@@ -192,19 +201,19 @@ export function FreightLaneMap() {
         const size = Math.round(markerScale(market.shipments) * 2.2)
         pin.style.width = pin.style.height = `${size}px`
         const marker = new Advanced({ map, position, title, content: pin, gmpClickable: true })
-        const listener = marker.addListener("click", () => setSelectedId(market.id))
-        cleanup.push(() => { listener.remove(); marker.map = null })
+        marker.addEventListener("gmp-click", requestMarket)
+        cleanup.push(() => { marker.removeEventListener("gmp-click", requestMarket); marker.map = null })
         setSelected = (on) => {
           pin.dataset.selected = String(on)
-          marker.zIndex = on ? 30 : 10
+          marker.zIndex = pinOrder(on)
         }
       } else {
         const marker = new maps.Marker({ map, position, title, optimized: true })
-        const listener = marker.addListener("click", () => setSelectedId(market.id))
+        const listener = marker.addListener("click", requestMarket)
         cleanup.push(() => { listener.remove(); marker.setMap(null) })
         setSelected = (on) =>
           marker.setOptions({
-            zIndex: on ? 30 : 10,
+            zIndex: pinOrder(on),
             label: { text: String(market.shipments), color: "#ffffff", fontSize: "11px", fontWeight: "600" },
             icon: {
               path: maps.SymbolPath.CIRCLE,
@@ -223,7 +232,7 @@ export function FreightLaneMap() {
       cleanup.forEach(remove => remove())
       activeOverlays.clear()
     }
-  }, [map, allLanes])
+  }, [map, allLanes, request])
 
   useEffect(() => {
     if (status !== "ready") return
@@ -256,9 +265,6 @@ export function FreightLaneMap() {
     }
     lastViewport.current = { map, laneId }
   }, [map, status, allLanes, selectedId, selected])
-
-  const request = (lane: FreightLane) =>
-    openLane({ origin: cityLabel(lane.origin), destination: cityLabel(lane.destination) })
 
   return (
     <div ref={container} className="lane-map">
