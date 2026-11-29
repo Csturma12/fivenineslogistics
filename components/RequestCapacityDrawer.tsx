@@ -30,12 +30,12 @@ type RequestCapacityContextValue = {
   openPanel: () => void
   /** Opens the drawer on a specific tab, e.g. the line-down emergency form. */
   openTab: (tab: Tab) => void
-  /** Opens the single-move form with editable origin and destination prefilled. */
+  /** Opens the single-move form with editable lane details. */
   openLane: (lane: LanePrefill) => void
   closePanel: () => void
 }
 
-export type LanePrefill = { origin: string; destination: string }
+export type LanePrefill = { origin: string; destination: string; pickupDate?: string }
 
 const RequestCapacityContext = createContext<RequestCapacityContextValue | null>(null)
 
@@ -347,7 +347,7 @@ export function RequestCapacityDrawer({
                         />
                       </Field>
                       <Field label="Pickup Date & Ready Time *" htmlFor="q-pickup">
-                        <input id="q-pickup" name="pickup" required placeholder="e.g., Tomorrow 08:00 AM" className={inputClass} />
+                        <input key={`pickup-${prefillKey}`} id="q-pickup" name="pickup" defaultValue={prefill?.pickupDate ?? ""} required placeholder="e.g., Tomorrow 08:00 AM" className={inputClass} />
                       </Field>
                       <Field label="Delivery Window Constraint *" htmlFor="q-constraint">
                         <select id="q-constraint" name="constraint" required className={inputClass}>
