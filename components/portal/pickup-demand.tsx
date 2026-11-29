@@ -2,6 +2,7 @@
 
 import useSWR from "swr"
 import Link from "next/link"
+import { useEffect, useRef } from "react"
 import type { PickupDemandFeed } from "@/lib/pickup-demand"
 
 const dayLabel = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" })
@@ -47,6 +48,27 @@ export function TopPickupOrigins() {
 
 export function PickupDemand() {
   const { data, error } = usePickupDemand()
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    const heading = headingRef.current
+    const activity = heading?.closest('[aria-label="Five Nines freight activity"]')
+    if (!heading || !activity || window.location.hash !== "#" + heading.id) return
+
+    // The map, empty trucks and state balance load above this deep link.
+    const observer = new ResizeObserver(() => {
+      heading.scrollIntoView({ block: "start", behavior: "instant" })
+    })
+    const events = ["wheel", "touchstart", "pointerdown", "keydown", "hashchange"]
+    function stop() {
+      observer.disconnect()
+      window.clearTimeout(timer)
+      for (const event of events) window.removeEventListener(event, stop, true)
+    }
+    const timer = window.setTimeout(stop, 15_000)
+    for (const event of events) window.addEventListener(event, stop, { capture: true, passive: true })
+    observer.observe(activity)
+    return stop
+  }, [])
   const days = (data?.days ?? []).map(day => new Date(day + "T00:00:00Z"))
   const origins = data?.origins ?? []
   const totals = days.map((_, index) => origins.reduce((sum, row) => sum + row.counts[index], 0))
@@ -54,7 +76,7 @@ export function PickupDemand() {
   return (
     <section aria-labelledby="pickup-demand-title" className="mt-8 overflow-hidden rounded-lg border border-border bg-card">
       <header className="border-b border-border p-5 sm:p-6">
-        <h2 id="pickup-demand-title" className="text-2xl font-semibold tracking-tight">Where and when trucks are needed</h2>
+        <h2 ref={headingRef} id="pickup-demand-title" className="text-2xl font-semibold tracking-tight">Where and when trucks are needed</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Five Nines booked pickups by origin{data && <> · {dateLabel.formatRange(days[0], days[days.length - 1])}</>}
         </p>
