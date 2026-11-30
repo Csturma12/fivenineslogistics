@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
-import { FreightLaneMap } from "@/components/freight-lane-map";
+import { PortalLanePlan } from "./portal-lane-plan";
 import { EmptyTrucks } from "./empty-trucks";
 import { FreightStateBalance } from "./freight-state-balance";
 import { PickupLaneBoard } from "./lane-board";
@@ -112,7 +112,7 @@ export async function PortalEntry({ role }: { role: PortalRole }) {
         </section>
       )}
       <section aria-label="Five Nines freight activity" className="mx-auto max-w-6xl px-4 pb-10 sm:px-6 sm:pb-14">
-        <FreightLaneMap />
+        <PortalLanePlan />
         <EmptyTrucks />
         <FreightStateBalance />
         <PickupLaneBoard />

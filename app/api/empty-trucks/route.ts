@@ -1,4 +1,7 @@
-function publicTruck(row: unknown) {
+import { freightCity } from "@/lib/freight-city"
+import type { City } from "@/lib/freight-lanes"
+
+function publicTruck(row: unknown, positions: Map<string, City["position"]>) {
   if (typeof row !== "object" || row === null) return null
   const { city, state, deliveryDate, equipment, status } = row as Record<string, unknown>
   if (typeof city !== "string" || !city.trim() || typeof state !== "string" || !/^[A-Z]{2}$/.test(state)
@@ -8,7 +11,9 @@ function publicTruck(row: unknown) {
   }
   const day = new Date(deliveryDate + "T00:00:00Z")
   if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== deliveryDate) return null
-  return { city, state, deliveryDate, equipment, status }
+  const label = `${city}, ${state}`
+  if (!positions.has(label)) positions.set(label, freightCity(city, state).position)
+  return { city, state, deliveryDate, equipment, status, position: positions.get(label) }
 }
 
 export async function GET(request: Request) {
@@ -22,7 +27,8 @@ export async function GET(request: Request) {
       })
       if (response.ok) {
         const rows: unknown = await response.json()
-        const trucks = Array.isArray(rows) ? rows.map(publicTruck) : null
+        const positions = new Map<string, City["position"]>()
+        const trucks = Array.isArray(rows) ? rows.map(row => publicTruck(row, positions)) : null
         if (trucks && !trucks.includes(null)) {
           return Response.json(trucks, { headers: { "Cache-Control": "public, max-age=0, s-maxage=30" } })
         }

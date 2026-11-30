@@ -1,0 +1,23 @@
+.surface {
+  position: absolute;
+  inset: 0;
+  background: #0b1220;
+  font: inherit;
+}
+.surface :global(.leaflet-tile-pane) {
+  filter: invert(1) hue-rotate(180deg) brightness(.72) contrast(.92) saturate(.25);
+}
+.surface :global(.leaflet-control-attribution) {
+  background: rgb(11 18 32 / 80%);
+  color: #cbd5e1;
+}
+.surface :global(.leaflet-control-attribution) a { color: #e2e8f0; }
+.surface :global(.leaflet-tooltip) {
+  background: #172235;
+  border-color: #475569;
+  color: #f8fafc;
+  white-space: normal;
+  width: max-content;
+  max-width: min(22rem, 70vw);
+}
+.surface path[role="button"]:focus-visible { stroke: white; stroke-opacity: .65; }

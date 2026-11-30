@@ -1,19 +1,7 @@
-import zipcodes from "zipcodes"
-import type { City, FreightLane } from "@/lib/freight-lanes"
+import { freightCity } from "@/lib/freight-city"
+import type { FreightLane } from "@/lib/freight-lanes"
 
 type LaneRow = { origin_city: string; origin_state: string; destination_city: string; destination_state: string; shipments: number }
-
-function city(name: string, state: string): City {
-  const matches = zipcodes.lookupByName(name, state).filter((zip) =>
-    Number.isFinite(zip.latitude) && Number.isFinite(zip.longitude) && (zip.latitude !== 0 || zip.longitude !== 0))
-  const label = matches[0]?.city ?? name.toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())
-  // Randolph shares a postal city with Kansas City. Keep its original city-level map point.
-  const position = matches.length ? {
-    lat: matches.reduce((sum, zip) => sum + zip.latitude, 0) / matches.length,
-    lng: matches.reduce((sum, zip) => sum + zip.longitude, 0) / matches.length,
-  } : name === "RANDOLPH" && state === "MO" ? { lat: 39.1556, lng: -94.4958 } : null
-  return { name: label, state, position }
-}
 
 export async function GET(request: Request) {
   if (new URL(request.url).search) return Response.json({ error: "No filters supported" }, { status: 400 })
@@ -31,12 +19,12 @@ export async function GET(request: Request) {
     }
     const feed: { from: string; through: string; lanes: LaneRow[] } = await response.json()
     const lanes: FreightLane[] = feed.lanes.map(row => {
-      const origin = city(row.origin_city, row.origin_state)
+      const origin = freightCity(row.origin_city, row.origin_state)
       const local = row.origin_city === row.destination_city && row.origin_state === row.destination_state
       return {
         id: JSON.stringify([row.origin_city, row.origin_state, row.destination_city, row.destination_state]),
         kind: local ? "local" : "intercity", origin,
-        destination: local ? origin : city(row.destination_city, row.destination_state), shipments: row.shipments,
+        destination: local ? origin : freightCity(row.destination_city, row.destination_state), shipments: row.shipments,
       }
     })
     return Response.json({ from: feed.from, through: feed.through, lanes }, {
