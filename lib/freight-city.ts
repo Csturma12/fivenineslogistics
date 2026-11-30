@@ -19,3 +19,11 @@ export function freightCity(name: string, state: string): City {
   } : municipalPoints[`${name}, ${state}`] ?? null
   return { name: label, state, position }
 }
+
+export function lanePositions(lanes: { origin: string; destination: string }[]) {
+  const places = new Set(lanes.flatMap(lane => [lane.origin, lane.destination]))
+  return Object.fromEntries(Array.from(places, label => {
+    const parts = /^(.*), ([A-Z]{2})$/.exec(label)
+    return [label, parts ? freightCity(parts[1], parts[2]).position : null]
+  }))
+}

@@ -113,7 +113,7 @@ export async function PortalEntry({ role }: { role: PortalRole }) {
       )}
       <section aria-label="Five Nines freight activity" className="mx-auto max-w-[100rem] px-4 pb-10 sm:px-6 sm:pb-14">
         <PortalFreightVisit key={role}>
-          <PortalLanePlan />
+          <PortalLanePlan allowCustomDates={role === "customer"} />
           <div className="mx-auto max-w-6xl">
             <EmptyTrucks />
             <FreightStateBalance />
