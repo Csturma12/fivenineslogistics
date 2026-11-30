@@ -1,6 +1,6 @@
 export type LaneBoardFeed = {
   days: string[]
-  lanes: { origin: string; destination: string; counts: number[]; equipment: string }[]
+  lanes: { origin: string; destination: string; counts: number[]; matchDays: boolean[]; equipment: string }[]
 }
 
 export function readLaneBoard(raw: unknown): LaneBoardFeed | null {
@@ -17,10 +17,13 @@ export function readLaneBoard(raw: unknown): LaneBoardFeed | null {
     const { origin, destination, counts, equipment } = lane
     if (typeof origin !== "string" || typeof destination !== "string" || typeof equipment !== "string") return null
     if (!Array.isArray(counts) || counts.length !== 7 || counts.some(n => !Number.isSafeInteger(n) || n < 0)) return null
+    const matchDays = lane.matchDays === undefined ? counts.map(() => false) : lane.matchDays
+    if (!Array.isArray(matchDays) || matchDays.length !== days.length ||
+      matchDays.some(match => typeof match !== "boolean")) return null
     const key = JSON.stringify([origin.toUpperCase(), destination.toUpperCase()])
     if (seen.has(key)) return null
     seen.add(key)
-    rows.push({ origin, destination, counts, equipment })
+    rows.push({ origin, destination, counts, matchDays: matchDays.map((match, i) => match && counts[i] > 0), equipment })
   }
   return { days, lanes: rows }
 }
