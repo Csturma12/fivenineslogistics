@@ -69,8 +69,8 @@ export function PortalFreightVisit({ children }: { children: ReactNode }) {
 }
 
 export function PortalLanePlan() {
-  const { data: board, error: boardError } = useSWR("/api/lane-board", fetchFeed<Board>, { refreshInterval: 60_000 })
-  const { data: trucks, error: truckError } = useSWR("/api/empty-trucks", fetchFeed<Truck[]>, { refreshInterval: 60_000 })
+  const { data: board, error } = useSWR("/api/portal-plan", fetchFeed<Board & { trucks: Truck[] }>, { refreshInterval: 60_000 })
+  const trucks = board?.trucks
   const [selectedDay, setSelectedDay] = useState("")
   const day = board?.days.includes(selectedDay) ? selectedDay : ""
   const { openLane } = useRequestCapacity()
@@ -79,7 +79,7 @@ export function PortalLanePlan() {
   const pickups = lanes.reduce((total, lane) => total + lane.count, 0)
   const repeats = lanes.filter(lane => lane.count > 1)
   const truckCount = cities.reduce((total, city) => total + city.trucks, unmappedTrucks)
-  const period = day ? displayDay(day) : board ? displayDay(board.days[0]) + " – " + displayDay(board.days[6]) : ""
+  const period = day ? displayDay(day) : board ? displayDay(board.days[0]) + " – " + displayDay(board.days[board.days.length - 1]) : ""
   const summary = [
     { label: "Booked pickups in this plan", value: board && pickups, detail: period },
     { label: "Open lanes", value: board && lanes.length, detail: board && `${new Set(lanes.map(lane => lane.origin)).size} pickup origins` },
@@ -103,7 +103,7 @@ export function PortalLanePlan() {
           </div>
           {board && <label className="flex items-center gap-2 text-sm">Pickup day
             <select value={day} onChange={e => setSelectedDay(e.target.value)} className="rounded border border-slate-600 bg-slate-900 px-2 py-1.5 text-slate-100">
-              <option value="">All days · {displayDay(board.days[0])}–{displayDay(board.days[6])}</option>
+              <option value="">All days · {displayDay(board.days[0])}–{displayDay(board.days[board.days.length - 1])}</option>
               {board.days.map(date => <option key={date} value={date}>{displayDay(date)}</option>)}
             </select>
           </label>}
@@ -114,8 +114,7 @@ export function PortalLanePlan() {
             ["Nearby match", "h-0 border-t-2 border-dashed border-green-400"]] as const).map(([label, style]) =>
             <li key={label} className="flex items-center gap-1.5"><span className={`inline-block w-3 ${style}`} aria-hidden="true" />{label}</li>)}
         </ul>
-        {boardError && <p role="status" className="px-5 py-2 text-sm">{board ? "Showing the last available lane update." : "Booked lanes are temporarily unavailable."}</p>}
-        {truckError && <p role="status" className="px-5 py-2 text-sm">{trucks ? "Showing the last available truck update." : "Empty truck locations are temporarily unavailable."}</p>}
+        {error && <p role="status" className="px-5 py-2 text-sm">{board ? "Showing the last available plan." : "The freight plan is temporarily unavailable."}</p>}
         <div className="relative h-[clamp(24rem,61vh,42rem)]"><Surface lanes={lanes} cities={cities} onLane={openLane} /></div>
         {board && !lanes.length && <p className="px-5 py-3 text-sm">No booked pickups for this period.</p>}
         {(missingLanes > 0 || unmappedTrucks > 0) && <p className="px-5 pt-3 text-sm text-slate-300">

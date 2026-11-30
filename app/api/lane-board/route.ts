@@ -1,6 +1,6 @@
 import { freightFeedResponse, shortLivedFreightFeed } from "@/lib/short-lived-freight-feed"
 import { readLaneBoard } from "@/lib/lane-board"
-import { freightCity } from "@/lib/freight-city"
+import { lanePositions } from "@/lib/freight-city"
 
 const loadLaneBoard = shortLivedFreightFeed(async () => {
   const base = process.env.FREIGHT_DASHBOARD_URL
@@ -13,12 +13,7 @@ const loadLaneBoard = shortLivedFreightFeed(async () => {
       if (response.ok) {
         const board = readLaneBoard(await response.json())
         if (board) {
-          const places = new Set(board.lanes.flatMap(lane => [lane.origin, lane.destination]))
-          const positions = Object.fromEntries(Array.from(places, label => {
-            const parts = /^(.*), ([A-Z]{2})$/.exec(label)
-            return [label, parts ? freightCity(parts[1], parts[2]).position : null]
-          }))
-          return { ...board, positions }
+          return { ...board, positions: lanePositions(board.lanes) }
         }
       }
     } catch {
