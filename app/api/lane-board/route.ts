@@ -1,4 +1,4 @@
-import { shortLivedFreightFeed } from "@/lib/short-lived-freight-feed"
+import { freightFeedResponse, shortLivedFreightFeed } from "@/lib/short-lived-freight-feed"
 import { readLaneBoard } from "@/lib/lane-board"
 import { freightCity } from "@/lib/freight-city"
 
@@ -30,8 +30,5 @@ const loadLaneBoard = shortLivedFreightFeed(async () => {
 
 export async function GET(request: Request) {
   if (new URL(request.url).search) return new Response(null, { status: 400 })
-  const data = await loadLaneBoard()
-  return Response.json(data ?? { error: "Lane board unavailable" }, {
-    status: data === null ? 503 : 200, headers: { "Cache-Control": "no-store" },
-  })
+  return freightFeedResponse(await loadLaneBoard(), "Lane board unavailable")
 }
