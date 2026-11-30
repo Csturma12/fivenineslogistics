@@ -11,7 +11,7 @@ const labelDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numer
 const labelDay = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" })
 
 async function fetchBoard(url: string): Promise<LaneBoardFeed> {
-  const response = await fetch(url)
+  const response = await fetch(url, { cache: "no-store" })
   if (!response.ok) throw new Error("Lane board unavailable")
   return response.json()
 }
