@@ -34,13 +34,18 @@ test("custom searches share upstream requests and bound the number of new ranges
     const date = input.searchParams.get("first_day")
     return Response.json({ days: [date], trucks: [], lanes: [] })
   })
-  const search = (offset: number) => GET(new Request("https://preview.example/api/portal-plan?from=" +
-    planDate(offset) + "&through=" + planDate(offset)))
+  const search = (offset: number, client = "192.0.2.1") => GET(new Request("https://preview.example/api/portal-plan?from=" +
+    planDate(offset) + "&through=" + planDate(offset), { headers: { "x-vercel-forwarded-for": client } }))
   const pair = await Promise.all([search(40), search(40)])
   assert.deepEqual(await pair[0].json(), { days: [planDate(40)], lanes: [], positions: {}, trucks: [] })
   assert.equal(pair[1].status, 200)
   assert.equal(upstream.mock.callCount(), 1)
-  for (let i = 41; i <= 71; i++) assert.equal((await search(i)).status, 200)
+  for (let i = 41; i <= 47; i++) assert.equal((await search(i)).status, 200)
+  assert.equal((await search(48)).status, 429)
+  for (let i = 48; i <= 71; i++) {
+    const client = "192.0.2." + (2 + Math.floor((i - 48) / 8))
+    assert.equal((await search(i, client)).status, 200)
+  }
   assert.equal((await search(72)).status, 429)
   assert.equal((await search(40)).status, 200)
   assert.equal(upstream.mock.callCount(), 32)

@@ -34,6 +34,7 @@ const defaultPlan = shortLivedFreightFeed(() => loadPlan())
 // Bound both memory and distinct upstream searches per instance. Existing
 // ranges can still be served when the window's new-search budget is spent.
 const recentRanges = new Map<string, ReturnType<typeof loadPlan>>()
+const searchesByClient = new Map<string, number>()
 let rangesExpireAt = 0
 
 export async function GET(request: Request) {
@@ -50,16 +51,20 @@ export async function GET(request: Request) {
   const now = Date.now()
   if (now >= rangesExpireAt) {
     recentRanges.clear()
+    searchesByClient.clear()
     rangesExpireAt = now - now % 30_000 + 30_000
   }
   const expiresAt = rangesExpireAt
   const key = from + "/" + through
   let plan = recentRanges.get(key)
   if (!plan) {
-    if (recentRanges.size >= 32) {
+    const client = request.headers.get("x-vercel-forwarded-for") || "local"
+    const searches = searchesByClient.get(client) ?? 0
+    if (searches >= 8 || recentRanges.size >= 32) {
       return Response.json({ error: "Please retry your date search shortly." }, { status: 429,
         headers: { "Retry-After": String(Math.ceil((expiresAt - now) / 1000)), "Cache-Control": "no-store" } })
     }
+    searchesByClient.set(client, searches + 1)
     plan = loadPlan({ from, through, days })
     recentRanges.set(key, plan)
   }
