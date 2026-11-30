@@ -1,3 +1,4 @@
+import { shortLivedFreightFeed } from "@/lib/short-lived-freight-feed"
 import { freightCity } from "@/lib/freight-city"
 import type { City } from "@/lib/freight-lanes"
 
@@ -16,8 +17,7 @@ function publicTruck(row: unknown, positions: Map<string, City["position"]>) {
   return { city, state, deliveryDate, equipment, status, position: positions.get(label) }
 }
 
-export async function GET(request: Request) {
-  if (new URL(request.url).search) return new Response(null, { status: 400 })
+const loadEmptyTrucks = shortLivedFreightFeed(async () => {
   const base = process.env.FREIGHT_DASHBOARD_URL
   const key = process.env.FREIGHT_DASHBOARD_PUBLISHABLE_KEY
   if (base && key) {
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
         const positions = new Map<string, City["position"]>()
         const trucks = Array.isArray(rows) ? rows.map(row => publicTruck(row, positions)) : null
         if (trucks && !trucks.includes(null)) {
-          return Response.json(trucks, { headers: { "Cache-Control": "no-store" } })
+          return trucks
         }
       }
       console.error("Empty truck feed returned an unexpected response", response.status)
@@ -38,5 +38,13 @@ export async function GET(request: Request) {
       console.error("Empty truck feed failed", error instanceof Error ? error.name : "Unknown error")
     }
   }
-  return Response.json({ error: "Truck availability unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } })
+  return null
+})
+
+export async function GET(request: Request) {
+  if (new URL(request.url).search) return new Response(null, { status: 400 })
+  const data = await loadEmptyTrucks()
+  return Response.json(data ?? { error: "Truck availability unavailable" }, {
+    status: data === null ? 503 : 200, headers: { "Cache-Control": "no-store" },
+  })
 }
