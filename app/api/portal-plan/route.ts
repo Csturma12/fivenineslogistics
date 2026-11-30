@@ -3,6 +3,7 @@ import { readLaneBoard } from "@/lib/lane-board"
 import { lanePositions } from "@/lib/freight-city"
 import { readEmptyTrucks } from "@/lib/public-empty-trucks"
 import { planRangeDays } from "@/lib/portal-load-window"
+import { centralToday } from "@/lib/portal-contract"
 
 async function loadPlan(range?: { from: string; through: string; days: number }) {
   const base = process.env.FREIGHT_DASHBOARD_URL
@@ -21,7 +22,9 @@ async function loadPlan(range?: { from: string; through: string; days: number })
       const raw = await response.json()
       const board = readLaneBoard(raw, range?.days ?? 30)
       const trucks = readEmptyTrucks(raw?.trucks)
-      if (board && trucks && (!range || board.days[0] === range.from)) return { ...board, positions: lanePositions(board.lanes), trucks }
+      if (board && trucks && board.days[0] === (range?.from ?? centralToday())) {
+        return { ...board, positions: lanePositions(board.lanes), trucks }
+      }
     }
     console.error("Unexpected monthly portal plan response", response.status)
   } catch (error) {

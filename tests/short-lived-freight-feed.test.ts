@@ -16,6 +16,9 @@ test("monthly and weekly plans validate their dates, daily counts and empty truc
   assert.equal(readLaneBoard({ days: [days[1], ...days.slice(1)], lanes: [] }, 30), null)
   assert.equal(readLaneBoard({ days, lanes: [{ ...lane, counts: [1] }] }, 30), null)
   assert.deepEqual(readEmptyTrucks([]), [])
+  const truck = { city: "Elwood", state: "IL", deliveryDate: days[0], equipment: "Flatbed", status: "Booked" }
+  assert.deepEqual(readEmptyTrucks([truck])?.map(({ position, ...row }) => row), [truck])
+  assert.equal(readEmptyTrucks([{ ...truck, status: "Available" }]), null)
 })
 
 test("custom searches share upstream requests and bound the number of new ranges", async t => {
