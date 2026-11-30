@@ -31,6 +31,10 @@ async function loadPlan(range?: { from: string; through: string; days: number })
 }
 
 const defaultPlan = shortLivedFreightFeed(() => loadPlan())
+// Bound both memory and distinct upstream searches per instance. Existing
+// ranges can still be served when the window's new-search budget is spent.
+const recentRanges = new Map<string, ReturnType<typeof loadPlan>>()
+let rangesExpireAt = 0
 
 export async function GET(request: Request) {
   const { search, searchParams } = new URL(request.url)
@@ -43,6 +47,21 @@ export async function GET(request: Request) {
   } catch {
     return Response.json({ error: "Invalid planning dates" }, { status: 400 })
   }
-  const data = await loadPlan({ from, through, days })
-  return freightFeedResponse({ data, expiresAt: (Math.floor(Date.now() / 30_000) + 1) * 30_000 }, "Portal plan unavailable")
+  const now = Date.now()
+  if (now >= rangesExpireAt) {
+    recentRanges.clear()
+    rangesExpireAt = now - now % 30_000 + 30_000
+  }
+  const expiresAt = rangesExpireAt
+  const key = from + "/" + through
+  let plan = recentRanges.get(key)
+  if (!plan) {
+    if (recentRanges.size >= 32) {
+      return Response.json({ error: "Please retry your date search shortly." }, { status: 429,
+        headers: { "Retry-After": String(Math.ceil((expiresAt - now) / 1000)), "Cache-Control": "no-store" } })
+    }
+    plan = loadPlan({ from, through, days })
+    recentRanges.set(key, plan)
+  }
+  return freightFeedResponse({ data: await plan, expiresAt }, "Portal plan unavailable")
 }

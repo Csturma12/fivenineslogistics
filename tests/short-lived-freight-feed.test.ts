@@ -1,6 +1,52 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { freightFeedResponse, shortLivedFreightFeed } from "../lib/short-lived-freight-feed"
+import { readLaneBoard } from "../lib/lane-board"
+import { readEmptyTrucks } from "../lib/public-empty-trucks"
+import { GET } from "../app/api/portal-plan/route"
+
+const planDate = (offset: number) => new Date(Date.UTC(2026, 10, 30 + offset)).toISOString().slice(0, 10)
+
+test("monthly and weekly plans validate their dates, daily counts and empty truck lists", () => {
+  const days = Array.from({ length: 30 }, (_, index) => planDate(index))
+  const lane = { origin: "ELWOOD, IL", destination: "NEWARK, NJ", equipment: "Flatbed", counts: days.map(() => 1) }
+  assert.deepEqual(readLaneBoard({ days, lanes: [lane] }, 30)?.days, days)
+  assert.equal(readLaneBoard({ days, lanes: [lane] }), null)
+  assert.deepEqual(readLaneBoard({ days: days.slice(0, 7), lanes: [] })?.days, days.slice(0, 7))
+  assert.equal(readLaneBoard({ days: [days[1], ...days.slice(1)], lanes: [] }, 30), null)
+  assert.equal(readLaneBoard({ days, lanes: [{ ...lane, counts: [1] }] }, 30), null)
+  assert.deepEqual(readEmptyTrucks([]), [])
+})
+
+test("custom searches share upstream requests and bound the number of new ranges", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T12:00:00Z") })
+  const originalBase = process.env.FREIGHT_DASHBOARD_URL
+  const originalKey = process.env.FREIGHT_DASHBOARD_PUBLISHABLE_KEY
+  process.env.FREIGHT_DASHBOARD_URL = "https://feed.example"
+  process.env.FREIGHT_DASHBOARD_PUBLISHABLE_KEY = "test"
+  t.after(() => {
+    if (originalBase === undefined) delete process.env.FREIGHT_DASHBOARD_URL
+    else process.env.FREIGHT_DASHBOARD_URL = originalBase
+    if (originalKey === undefined) delete process.env.FREIGHT_DASHBOARD_PUBLISHABLE_KEY
+    else process.env.FREIGHT_DASHBOARD_PUBLISHABLE_KEY = originalKey
+  })
+  const upstream = t.mock.method(globalThis, "fetch", async (input: URL) => {
+    const date = input.searchParams.get("first_day")
+    return Response.json({ days: [date], trucks: [], lanes: [] })
+  })
+  const search = (offset: number) => GET(new Request("https://preview.example/api/portal-plan?from=" +
+    planDate(offset) + "&through=" + planDate(offset)))
+  const pair = await Promise.all([search(40), search(40)])
+  assert.deepEqual(await pair[0].json(), { days: [planDate(40)], lanes: [], positions: {}, trucks: [] })
+  assert.equal(pair[1].status, 200)
+  assert.equal(upstream.mock.callCount(), 1)
+  for (let i = 41; i <= 71; i++) assert.equal((await search(i)).status, 200)
+  assert.equal((await search(72)).status, 429)
+  assert.equal((await search(40)).status, 200)
+  assert.equal(upstream.mock.callCount(), 32)
+  t.mock.timers.tick(30_000)
+  assert.equal((await search(72)).status, 200)
+})
 
 test("concurrent and recent visits share a load but an expired visit waits for fresh data", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T12:00:00Z") })
