@@ -3,7 +3,7 @@ export type LaneBoardFeed = {
   lanes: { origin: string; destination: string; counts: number[]; matchDays: boolean[]; equipment: string }[]
 }
 
-export function readLaneBoard(raw: unknown, windowDays: 7 | 30 = 7): LaneBoardFeed | null {
+export function readLaneBoard(raw: unknown, windowDays = 7): LaneBoardFeed | null {
   if (!raw || typeof raw !== "object") return null
   const { days, lanes } = raw as Record<string, unknown>
   if (!Array.isArray(days) || days.length !== windowDays || !Array.isArray(lanes)) return null
