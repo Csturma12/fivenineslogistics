@@ -23,14 +23,14 @@ export async function GET(request: Request) {
   if (base && key) {
     try {
       const response = await fetch(new URL("/rest/v1/rpc/five_nines_empty_trucks", base), {
-        headers: { apikey: key }, next: { revalidate: 30 }, signal: AbortSignal.timeout(10000),
+        headers: { apikey: key }, cache: "no-store", signal: AbortSignal.timeout(10000),
       })
       if (response.ok) {
         const rows: unknown = await response.json()
         const positions = new Map<string, City["position"]>()
         const trucks = Array.isArray(rows) ? rows.map(row => publicTruck(row, positions)) : null
         if (trucks && !trucks.includes(null)) {
-          return Response.json(trucks, { headers: { "Cache-Control": "public, max-age=0, s-maxage=30" } })
+          return Response.json(trucks, { headers: { "Cache-Control": "no-store" } })
         }
       }
       console.error("Empty truck feed returned an unexpected response", response.status)

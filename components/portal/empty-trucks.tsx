@@ -8,7 +8,7 @@ type EmptyTruck = { city: string; state: string; deliveryDate: string; equipment
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
 
 async function fetchTrucks(url: string): Promise<EmptyTruck[]> {
-  const res = await fetch(url)
+  const res = await fetch(url, { cache: "no-store" })
   if (!res.ok) throw new Error("Truck availability unavailable")
   return res.json()
 }

@@ -48,7 +48,7 @@ export default function PortalPlanSurface({ lanes, cities, onLane }: {
         ? L.circleMarker(lane.from!, { ...style, radius: 20, fill: false })
         : L.polyline(points, style)).addTo(features)
       const weight = Math.min(7, 1.25 + Math.sqrt(lane.count) * 1.1)
-      draw({ color: lane.matched ? colors.match : colors.lane, weight, opacity: 0.88,
+      draw({ color: lane.matched ? colors.match : lane.count > 1 ? colors.lane : "#8897ab", weight, opacity: 0.88,
         dashArray: lane.matched ? "6 5" : undefined, interactive: false })
       const hit = draw({ color: "transparent", weight: Math.max(12, weight + 5), bubblingMouseEvents: false })
       const label = `${lane.origin} → ${lane.destination} · ${lane.count} ${lane.count === 1 ? "pickup" : "pickups"} · ${lane.matched ? "Nearby match" : "Request capacity"} on ${lane.pickupDate}`

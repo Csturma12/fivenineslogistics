@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   if (base && key) {
     try {
       const response = await fetch(new URL("/rest/v1/rpc/five_nines_lane_board", base), {
-        headers: { apikey: key }, next: { revalidate: 30 }, signal: AbortSignal.timeout(10000),
+        headers: { apikey: key }, cache: "no-store", signal: AbortSignal.timeout(10000),
       })
       if (response.ok) {
         const board = readLaneBoard(await response.json())
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
             const parts = /^(.*), ([A-Z]{2})$/.exec(label)
             return [label, parts ? freightCity(parts[1], parts[2]).position : null]
           }))
-          return Response.json({ ...board, positions }, { headers: { "Cache-Control": "public, max-age=0, s-maxage=30" } })
+          return Response.json({ ...board, positions }, { headers: { "Cache-Control": "no-store" } })
         }
       }
     } catch {
