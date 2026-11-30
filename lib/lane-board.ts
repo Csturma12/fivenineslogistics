@@ -19,11 +19,11 @@ export function readLaneBoard(raw: unknown): LaneBoardFeed | null {
     if (!Array.isArray(counts) || counts.length !== 7 || counts.some(n => !Number.isSafeInteger(n) || n < 0)) return null
     const matchDays = lane.matchDays === undefined ? counts.map(() => false) : lane.matchDays
     if (!Array.isArray(matchDays) || matchDays.length !== days.length ||
-      matchDays.some((match, i) => typeof match !== "boolean" || (match && counts[i] === 0))) return null
+      matchDays.some(match => typeof match !== "boolean")) return null
     const key = JSON.stringify([origin.toUpperCase(), destination.toUpperCase()])
     if (seen.has(key)) return null
     seen.add(key)
-    rows.push({ origin, destination, counts, matchDays, equipment })
+    rows.push({ origin, destination, counts, matchDays: matchDays.map((match, i) => match && counts[i] > 0), equipment })
   }
   return { days, lanes: rows }
 }
