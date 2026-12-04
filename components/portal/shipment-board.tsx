@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Check, Loader2, Plus, Search, X } from
 import type { LoadDocumentKind, PortalShipment, ReferenceType, ShipmentStage } from "@/lib/portal-shipments";
 import { uploadDocument } from "@/lib/portal-upload-client";
 import { Empty, Panel } from "./workspace-ui";
+import { CustomerShipmentDialog, type ShipmentAction } from "./customer-shipment-actions";
 
 function LoadDocButton({
   kind,
@@ -164,7 +165,8 @@ export function ShipmentBoard({
   const [refType, setRefType] = useState<ReferenceType>("po");
   const [ref, setRef] = useState("");
   const [applied, setApplied] = useState({ from, to, customer, refType, ref });
-  const [stage, setStage] = useState<ShipmentStage | null>(null);
+  const [stage, setStage] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; action: ShipmentAction } | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "pickup", dir: "desc" });
 
   const params = new URLSearchParams({ role, refType: applied.refType });
@@ -183,24 +185,33 @@ export function ShipmentBoard({
   const shipments = data?.shipments ?? [];
   const showCustomer = data?.showCustomer ?? role === "customer";
   const counts = useMemo(() => {
-    const c = {} as Record<ShipmentStage, number>;
-    for (const s of shipments) c[s.stage] = (c[s.stage] || 0) + 1;
+    const c = new Map<string, number>();
+    for (const s of shipments) {
+      const key = carrierView ? s.stage : s.status;
+      c.set(key, (c.get(key) ?? 0) + 1);
+    }
     return c;
-  }, [shipments]);
+  }, [shipments, carrierView]);
+  const customerStatuses = new Set(counts.keys());
+  if (stage) customerStatuses.add(stage);
+  const statusOptions = carrierView ? STAGES : Array.from(customerStatuses).sort().map(value => ({
+    value, label: value, pill: "bg-slate-100 text-slate-800 ring-slate-300",
+  }));
+  const selectedShipment = selection && shipments.find(s => s.id === selection.id);
 
   const rows = useMemo(() => {
-    const filtered = stage ? shipments.filter((s) => s.stage === stage) : shipments;
+    const filtered = stage ? shipments.filter((s) => (carrierView ? s.stage : s.status) === stage) : shipments;
     const dir = sort.dir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => {
-      const av = sort.key === "stage" ? STAGE_ORDER[a.stage] : a[sort.key];
-      const bv = sort.key === "stage" ? STAGE_ORDER[b.stage] : b[sort.key];
+      const av = sort.key === "stage" ? (carrierView ? STAGE_ORDER[a.stage] : a.status) : a[sort.key];
+      const bv = sort.key === "stage" ? (carrierView ? STAGE_ORDER[b.stage] : b.status) : b[sort.key];
       if (av == null && bv == null) return 0;
       if (av == null) return 1;
       if (bv == null) return -1;
       if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
       return String(av).localeCompare(String(bv), undefined, { numeric: true }) * dir;
     });
-  }, [shipments, stage, sort]);
+  }, [shipments, stage, sort, carrierView]);
 
   const apply = (next: Partial<typeof applied> = {}) =>
     setApplied({ from, to, customer, refType, ref, ...next });
@@ -263,7 +274,7 @@ export function ShipmentBoard({
           >
             <span className="font-mono tabular-nums">{shipments.length}</span> All
           </button>
-          {STAGES.map((s) => (
+          {statusOptions.map((s) => (
             <button
               key={s.value}
               type="button"
@@ -271,7 +282,7 @@ export function ShipmentBoard({
               onClick={() => setStage(stage === s.value ? null : s.value)}
               className={`rounded-md px-3 py-1.5 text-xs font-medium ring-1 ring-inset transition ${stage === s.value ? "bg-[#14365b] text-white ring-[#14365b]" : `${s.pill} hover:brightness-95`}`}
             >
-              <span className="font-mono tabular-nums">{counts[s.value] || 0}</span> {s.label}
+              <span className="font-mono tabular-nums">{counts.get(s.value) || 0}</span> {s.label}
             </button>
           ))}
         </div>
@@ -446,11 +457,13 @@ export function ShipmentBoard({
                         POD
                       </th>
                     )}
+                    {!carrierView && !staff && <th scope="col" className="px-3 py-2.5">Load actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {rows.map((s) => {
-                    const st = STAGES[STAGE_ORDER[s.stage]];
+                    const st = carrierView ? STAGES[STAGE_ORDER[s.stage]] :
+                      { label: s.status, pill: "bg-slate-100 text-slate-800 ring-slate-300" };
                     return (
                       <tr key={s.id} className="hover:bg-blue-50/40">
                         <td className="whitespace-nowrap px-3 py-2">
@@ -492,6 +505,19 @@ export function ShipmentBoard({
                             )}
                           </td>
                         )}
+                        {!carrierView && !staff && <td className="px-3 py-2">
+                          <div className="flex gap-2">
+                            <a href={`/portal/customer/track/${s.id}`} aria-label={"Track load " + s.loadNumber}
+                              className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
+                              Track load
+                            </a>
+                            {(["Documents", "View invoice"] as const).map(action =>
+                            <button type="button" key={action} aria-label={action + " for load " + s.loadNumber}
+                              onClick={() => setSelection({ id: s.id, action })}
+                              className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
+                              {action}
+                            </button>)}</div>
+                        </td>}
                       </tr>
                     );
                   })}
@@ -510,6 +536,8 @@ export function ShipmentBoard({
           </div>
         )}
       </div>
+      {selection && selectedShipment && <CustomerShipmentDialog key={selection.id + selection.action}
+        shipment={selectedShipment} action={selection.action} close={() => setSelection(null)} />}
     </Panel>
   );
 }

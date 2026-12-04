@@ -76,7 +76,7 @@ function messageForSignIn(raw: string): string {
   return "We couldn't sign you in. Try again."
 }
 
-export function PortalSignIn({ role }: { role: Role }) {
+export function PortalSignIn({ role, trackingId }: { role: Role; trackingId?: string }) {
   const copy = roleCopy[role]
   const router = useRouter()
 
@@ -106,7 +106,8 @@ export function PortalSignIn({ role }: { role: Role }) {
       setError(messageForSignIn(signInErr.message))
       return
     }
-    router.replace(role === "staff" ? "/agent-desk" : "/portal/home")
+    router.replace(role === "customer" && trackingId && /^\d{1,18}$/.test(trackingId)
+      ? "/portal/customer/track/" + trackingId : role === "staff" ? "/agent-desk" : "/portal/home")
     router.refresh()
   }
 
@@ -181,7 +182,7 @@ export function PortalSignIn({ role }: { role: Role }) {
       const response = await fetch("/api/portal/access", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, role }),
+        body: JSON.stringify({ email, role, trackingId }),
       })
       const data = (await response.json()) as { error?: string }
       if (!response.ok) {

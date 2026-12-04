@@ -5,7 +5,7 @@ import {
   carrierNamesForEmail,
   listCustomerNames,
   queryShipments,
-  resolveCustomerName,
+  resolveCustomerOrganization,
   type ReferenceType,
   type ShipmentScope,
 } from "@/lib/portal-shipments";
@@ -38,8 +38,8 @@ export async function GET(request: Request) {
     } else if (profile?.status !== "approved") {
       notice = "Your shipments appear here once dispatch approves your account.";
     } else if (role === "customer") {
-      const name = await resolveCustomerName(String(profile.customer_account_id || ""));
-      if (name) scope = { kind: "customer", customer: name };
+      const organizationId = await resolveCustomerOrganization(String(profile.customer_account_id || ""));
+      if (organizationId) scope = { kind: "customer", organizationId };
       else notice = "Your account is not linked to a TAI customer yet. Contact your coordinator.";
     } else if (role === "carrier") {
       const carriers = await carrierNamesForEmail(user.email || "");

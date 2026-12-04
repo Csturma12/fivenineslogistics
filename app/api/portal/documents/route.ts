@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { splitCarrierPacket } from "@/lib/portal-doc-split";
-import { carrierOwnsLoad, cleanReference } from "@/lib/portal-shipments";
+import { carrierOwnsLoad, cleanReference, customerShipment } from "@/lib/portal-shipments";
 import {
   DOCUMENT_BUCKET,
   PortalProblem,
@@ -54,6 +54,9 @@ export async function GET(request: Request) {
     if (!staff) await requireProfile(user.id);
     const doc = result(await lookup.maybeSingle());
     if (!doc) throw new PortalProblem("Document not found.", 404);
+    const shipmentId = !company && /^([^/]+)\/shipment-(\d+)-[0-9a-f-]+\//.exec(doc.path)?.[2];
+    if (shipmentId && !staff)
+      await customerShipment(await requireProfile(user.id, "customer"), shipmentId);
     const signed = result(
       await db.storage
         .from(DOCUMENT_BUCKET)
@@ -126,6 +129,14 @@ export async function POST(request: Request) {
     }
 
     const kind = text(payload.kind, 30);
+    // Customer shipment files use the regular customer file store; reserve a
+    // shipment-specific folder so the association survives an upload retry.
+    let shipmentFolder = "";
+    if (payload.load && CUSTOMER_KINDS.includes(kind)) {
+      const profile = await requireProfile(user.id, "customer");
+      const shipment = await customerShipment(profile, text(payload.load, 40));
+      shipmentFolder = `shipment-${shipment.id}-`;
+    }
 
     if (LOAD_KINDS.includes(kind)) {
       const profile = await requireProfile(user.id);
@@ -235,7 +246,7 @@ export async function POST(request: Request) {
 
       const safeName =
         rawName.replace(/[^a-zA-Z0-9._ -]/g, "_") || `document.${ext}`;
-      const path = `${owner}/${randomUUID()}/${safeName}`;
+      const path = `${owner}/${shipmentFolder}${randomUUID()}/${safeName}`;
       const signed = result(
         await db.storage.from(DOCUMENT_BUCKET).createSignedUploadUrl(path),
       );
@@ -246,6 +257,10 @@ export async function POST(request: Request) {
     const path = text(payload.path, 300);
     if (!path.startsWith(`${owner}/`) || path.split("/").length !== 3)
       throw new PortalProblem("Invalid upload. Please try again.");
+    const folder = path.split("/")[1];
+    if ((shipmentFolder || folder.startsWith("shipment-")) &&
+        (!shipmentFolder || !folder.startsWith(shipmentFolder) || !/^[0-9a-f-]{36}$/.test(folder.slice(shipmentFolder.length))))
+      throw new PortalProblem("Select the shipment again and retry the upload.");
     const fileName = path.slice(path.lastIndexOf("/") + 1);
     const ext = extensionOf(fileName);
     const expectedMime = MIME_BY_EXT[ext];
@@ -283,14 +298,18 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, alreadyRecorded: true });
     if (existing === "conflict")
       throw new PortalProblem("This upload was already saved with different details.", 409);
-    const saved = company
-      ? await db.from("fn_company_documents").insert({ title, path })
-      : await db.rpc("fn_add_document", {
-          p_user: user.id,
-          p_kind: kind,
-          p_path: path,
-          p_name: fileName,
-        });
+    let saved;
+    if (company) {
+      saved = await db.from("fn_company_documents").insert({ title, path });
+    } else if (shipmentFolder) {
+      // fn_add_document reopens onboarding. Shipment paperwork must preserve
+      // the customer's approval and their access to the shipment board.
+      saved = await db.from("fn_documents").insert({ user_id: user.id, kind, path, name: fileName });
+    } else {
+      saved = await db.rpc("fn_add_document", {
+        p_user: user.id, p_kind: kind, p_path: path, p_name: fileName,
+      });
+    }
     if (saved.error) {
       // Another request may have committed this path while this one waited.
       // Never delete an object already referenced by a saved document row.
