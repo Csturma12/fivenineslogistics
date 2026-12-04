@@ -4,14 +4,16 @@ import { PortalSignIn } from "@/components/portal/portal-access"
 import { PortalProblem } from "@/lib/portal-contract"
 import { portalIdentity, requireProfile } from "@/lib/portal-service"
 import { customerShipment } from "@/lib/portal-shipments"
+import { allowPortalTaiRead } from "@/lib/portal-tai-read-limit"
 
 export const dynamic = "force-dynamic"
 export const metadata = { title: "Load tracking | Five Nines Logistics", robots: { index: false, follow: false } }
 
-async function driverTrackingStatus(loadNumber: string) {
+async function driverTrackingStatus(loadNumber: string, userId: string) {
   const unavailable = "TAI tracking is temporarily unavailable."
   const key = process.env.TAI_API_KEY?.trim()
   if (!key) return unavailable
+  if (!allowPortalTaiRead(userId)) return "Please wait a minute before checking TAI tracking again."
   try {
     const url = new URL("/PublicApi/DriverTracking/v2/" + encodeURIComponent(loadNumber),
       process.env.TAI_BASE_URL || "https://primaryfreightllc.taicloud.net")
@@ -32,8 +34,10 @@ export default async function CustomerTrackingPage({ params }: { params: Promise
   const { id } = await params
   if (!/^\d{1,18}$/.test(id)) notFound()
   let shipment
+  let userId: string
   try {
     const { user } = await portalIdentity()
+    userId = user.id
     shipment = await customerShipment(await requireProfile(user.id, "customer"), id)
   } catch (error) {
     if (error instanceof PortalProblem && error.status === 401)
@@ -42,7 +46,7 @@ export default async function CustomerTrackingPage({ params }: { params: Promise
     throw error
   }
   const providerUrl = /^https:\/\//i.test(shipment.tracking || "") ? shipment.tracking : null
-  const driverStatus = providerUrl ? null : await driverTrackingStatus(String(shipment.shipment_id))
+  const driverStatus = providerUrl ? null : await driverTrackingStatus(String(shipment.shipment_id), userId)
   const location = shipment.current_location?.trim()
   return <main className="mx-auto max-w-2xl px-5 py-12">
     <Link className="text-sm text-blue-800 underline" href="/portal/customer">Back to customer portal</Link>

@@ -3,6 +3,7 @@ import { DOCUMENT_BUCKET, PortalProblem, uuid } from "@/lib/portal-contract"
 import { failure, portalIdentity, requireProfile, result } from "@/lib/portal-service"
 import { customerShipment } from "@/lib/portal-shipments"
 import { customerFileKind, type CustomerFile } from "@/lib/customer-shipment-documents"
+import { allowPortalTaiRead } from "@/lib/portal-tai-read-limit"
 
 export const dynamic = "force-dynamic"
 const privateHeaders = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" }
@@ -24,6 +25,7 @@ export async function GET(request: Request) {
       if (!attachment) throw new PortalProblem("Document not found.", 404)
       const key = process.env.TAI_API_KEY?.trim()
       if (!key) throw new PortalProblem("TAI document access is unavailable.", 503)
+      if (!allowPortalTaiRead(user.id)) throw new PortalProblem("Please wait a minute before opening another TAI file.", 429)
       const taiBase = process.env.TAI_BASE_URL || "https://primaryfreightllc.taicloud.net"
       const url = new URL("/PublicApi/Shipping/v2/Shipments/" + encodeURIComponent(shipment.shipment_id), taiBase)
       const response = await fetch(url, { headers: { "x-api-key": key, Accept: "application/json" },

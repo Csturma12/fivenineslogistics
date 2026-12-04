@@ -192,7 +192,9 @@ export function ShipmentBoard({
     }
     return c;
   }, [shipments, carrierView]);
-  const statusOptions = carrierView ? STAGES : Array.from(counts.keys()).sort().map(value => ({
+  const customerStatuses = new Set(counts.keys());
+  if (stage) customerStatuses.add(stage);
+  const statusOptions = carrierView ? STAGES : Array.from(customerStatuses).sort().map(value => ({
     value, label: value, pill: "bg-slate-100 text-slate-800 ring-slate-300",
   }));
   const selectedShipment = selection && shipments.find(s => s.id === selection.id);

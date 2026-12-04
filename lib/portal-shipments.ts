@@ -31,7 +31,7 @@ export type LoadDocumentKind = "pod" | "invoice"
 
 export type ShipmentScope =
   | { kind: "all"; customer?: string }
-  | { kind: "customer"; customer: string }
+  | { kind: "customer"; organizationId: string }
   | { kind: "carrier"; carriers: string[] }
 
 export type ShipmentQuery = {
@@ -166,7 +166,7 @@ export async function queryShipments(scope: ShipmentScope, query: ShipmentQuery)
     .order("ship_date", { ascending: false })
     .limit(1000)
 
-  if (scope.kind === "customer") q = q.eq("customer_name", scope.customer)
+  if (scope.kind === "customer") q = q.eq("customer_tai_organization_id", scope.organizationId)
   if (scope.kind === "all" && scope.customer) q = q.eq("customer_name", scope.customer)
   if (scope.kind === "carrier") q = q.in("carrier_name", scope.carriers)
   if (isIsoDate(query.from)) q = q.gte("ship_date", query.from)
@@ -200,30 +200,26 @@ export async function listCustomerNames() {
 }
 
 /**
- * A customer's verified TAI account ID resolves to a `customers.id` when numeric,
- * otherwise it is treated as the exact customer name TAI writes on shipments.
+ * Resolve both numeric directory IDs and legacy names to the TAI organization
+ * that owns the shipment. A missing or ambiguous mapping grants no access.
  */
-export async function resolveCustomerName(accountId: string) {
+export async function resolveCustomerOrganization(accountId: string) {
   const id = accountId.trim()
   if (!id) return null
-  if (!/^\d+$/.test(id)) return id
-  const { data, error } = await createLoadsAdminClient()
-    .from("customers")
-    .select("name")
-    .eq("id", Number(id))
-    .maybeSingle()
+  const query = createLoadsAdminClient().from("customers").select("tai_organization_id")
+  const { data, error } = await (/^\d+$/.test(id) ? query.eq("id", id) : query.eq("name", id)).maybeSingle()
   if (error) throw new Error(error.message)
-  return (data as { name: string | null } | null)?.name?.trim() || null
+  return data?.tai_organization_id ? String(data.tai_organization_id) : null
 }
 
 export async function customerShipment(profile: Profile, id: string) {
   if (profile.role !== "customer" || profile.status !== "approved" || !profile.customer_account_id)
     throw new PortalProblem("An approved customer account is required.", 403)
   if (!/^\d{1,18}$/.test(id)) throw new PortalProblem("Unknown shipment.", 404)
-  const customer = await resolveCustomerName(profile.customer_account_id)
-  if (!customer) throw new PortalProblem("Unknown customer account.", 403)
+  const organizationId = await resolveCustomerOrganization(profile.customer_account_id)
+  if (!organizationId) throw new PortalProblem("Unknown customer account.", 403)
   const { data, error } = await createLoadsAdminClient().from("shipments")
-    .select("id,shipment_id,customer_name,tai_attachments,status,tracking,current_location,location_updated_at,from_city,from_state,to_city,to_state").eq("id", id).eq("customer_name", customer).maybeSingle()
+    .select("id,shipment_id,customer_name,tai_attachments,status,tracking,current_location,location_updated_at,from_city,from_state,to_city,to_state").eq("id", id).eq("customer_tai_organization_id", organizationId).maybeSingle()
   if (error) throw new Error(error.message)
   if (!data) throw new PortalProblem("Shipment not found.", 404)
   return data

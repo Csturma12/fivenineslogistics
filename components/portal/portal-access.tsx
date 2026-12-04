@@ -182,7 +182,7 @@ export function PortalSignIn({ role, trackingId }: { role: Role; trackingId?: st
       const response = await fetch("/api/portal/access", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, role }),
+        body: JSON.stringify({ email, role, trackingId }),
       })
       const data = (await response.json()) as { error?: string }
       if (!response.ok) {
