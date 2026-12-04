@@ -211,7 +211,8 @@ export async function POST(request: Request) {
             return Response.json({ ok: true, alreadyRecorded: true });
           throw new PortalProblem("This upload was already saved with different details.", 409);
         }
-        await db.storage.from(DOCUMENT_BUCKET).remove([path]);
+        // Another recording request may commit after this lookup. Preserve the
+        // private object for the same-path retry so a saved POD cannot lose its bytes.
         throw new PortalProblem("Document could not be saved. Please try again.", 503);
       }
       return Response.json({ ok: true });

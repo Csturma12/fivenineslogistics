@@ -64,6 +64,25 @@ test("POD and invoice uploads preserve the selected load through storage and rec
   }
 });
 
+test("a temporary load document record failure retries the reserved path without uploading twice", async () => {
+  const form = uploadForm(new File(["test"], "pod.pdf", { type: "application/pdf" }), "pod");
+  form.set("load", "100");
+  let uploads = 0;
+  let records = 0;
+  await uploadDocument(form, {
+    uploadBytes: async () => { uploads++; return { error: null }; },
+    fetcher: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (body.action === "sign") return Response.json({ path: "fixture/pod", token: "test" });
+      assert.equal(body.path, "fixture/pod");
+      records++;
+      return records === 1 ? Response.json({ error: "Retry" }, { status: 503 }) : Response.json({ ok: true });
+    },
+  });
+  assert.equal(uploads, 1);
+  assert.equal(records, 2);
+});
+
 test("optional packet splitting stays a sign, Storage, split flow", async () => {
   const calls: string[] = [];
   const result = await uploadDocument(
