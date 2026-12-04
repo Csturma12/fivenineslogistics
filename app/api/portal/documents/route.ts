@@ -202,9 +202,16 @@ export async function POST(request: Request) {
         name: fileName,
       });
       if (saved.error) {
-        const afterError = result(await db.from("fn_load_documents").select("load_number, kind").eq("path", path).maybeSingle());
-        if (afterError?.load_number === loadNumber && afterError?.kind === kind)
-          return Response.json({ ok: true, alreadyRecorded: true });
+        const { data: recorded, error: lookupError } = await db.from("fn_load_documents")
+          .select("load_number, kind").eq("path", path).maybeSingle();
+        if (lookupError)
+          throw new PortalProblem("Upload status could not be verified. Refresh before retrying.", 503);
+        if (recorded) {
+          if (recorded.load_number === loadNumber && recorded.kind === kind)
+            return Response.json({ ok: true, alreadyRecorded: true });
+          throw new PortalProblem("This upload was already saved with different details.", 409);
+        }
+        await db.storage.from(DOCUMENT_BUCKET).remove([path]);
         throw new PortalProblem("Document could not be saved. Please try again.", 503);
       }
       return Response.json({ ok: true });
