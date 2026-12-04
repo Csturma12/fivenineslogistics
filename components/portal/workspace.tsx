@@ -173,6 +173,8 @@ export function PortalWorkspace({
         ];
   const selected = tabs.includes(tab)
     ? tab
+    : !desk && !readOnly && data?.linkedCarrier && viewRole === "carrier"
+      ? "My loads"
     : !desk && p && !approved
       ? viewRole === "carrier"
         ? "Setup & profile"

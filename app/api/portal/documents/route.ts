@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { splitCarrierPacket } from "@/lib/portal-doc-split";
-import { carrierOwnsLoad, cleanReference, customerShipment } from "@/lib/portal-shipments";
+import { assignedCarrierNames, carrierOwnsLoad, cleanReference, customerShipment } from "@/lib/portal-shipments";
 import {
   DOCUMENT_BUCKET,
   PortalProblem,
@@ -139,11 +139,10 @@ export async function POST(request: Request) {
     }
 
     if (LOAD_KINDS.includes(kind)) {
-      const profile = await requireProfile(user.id);
-      if (profile.role !== "carrier" || profile.status !== "approved")
-        throw new PortalProblem("Approved carrier accounts can add PODs and invoices.", 403);
+      const profile = await requireProfile(user.id, "carrier");
+      const carriers = await assignedCarrierNames(user, profile);
       const loadNumber = cleanReference(text(payload.load, 40));
-      if (!loadNumber || !(await carrierOwnsLoad(user.email || "", loadNumber)))
+      if (!loadNumber || !(await carrierOwnsLoad(carriers, loadNumber)))
         throw new PortalProblem("That load is not assigned to your carrier account.", 403);
       const db = createAdminClient();
 
@@ -170,6 +169,8 @@ export async function POST(request: Request) {
       if (!path.startsWith(`${user.id}/`) || path.split("/").length !== 3)
         throw new PortalProblem("Invalid upload. Please try again.");
       const fileName = path.slice(path.lastIndexOf("/") + 1);
+      if (!fileName.startsWith(`${kind.toUpperCase()}-${loadNumber}-`))
+        throw new PortalProblem("Choose this file again for the selected load.");
       const expectedMime = MIME_BY_EXT[extensionOf(fileName)];
       if (!expectedMime) throw new PortalProblem("Upload a PDF, JPG or PNG.");
       const existing = result(

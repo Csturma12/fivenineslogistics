@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Loader2, Plus, Search, X } from "lucide-react";
-import type { LoadDocumentKind, PortalShipment, ReferenceType, ShipmentStage } from "@/lib/portal-shipments";
+import type { LoadDocumentKind, PortalShipment, ReferenceType } from "@/lib/portal-shipments";
 import { uploadDocument } from "@/lib/portal-upload-client";
 import { Empty, Panel } from "./workspace-ui";
 import { CustomerShipmentDialog, type ShipmentAction } from "./customer-shipment-actions";
@@ -22,7 +22,7 @@ function LoadDocButton({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const name = kind === "pod" ? "POD" : "Invoice";
+  const name = kind === "pod" ? "POD" : "invoice";
   const added = count > 0;
 
   const upload = async (file: File) => {
@@ -61,7 +61,7 @@ function LoadDocButton({
         disabled={disabled || busy}
         onClick={() => input.current?.click()}
         title={added ? `${count} ${name} file${count === 1 ? "" : "s"} on file. Click to add another.` : `Add ${name} for load ${loadNumber}`}
-        aria-label={`${added ? "Add another" : "Add"} ${name} for load ${loadNumber}`}
+        aria-label={`Upload ${name} for load ${loadNumber}`}
         className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide ring-1 ring-inset transition disabled:cursor-not-allowed disabled:opacity-50 ${
           added
             ? "bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100"
@@ -75,7 +75,7 @@ function LoadDocButton({
         ) : (
           <Plus className="size-3" aria-hidden="true" />
         )}
-        {added ? `${name} added` : `Add ${name}`}
+        {busy ? "Uploading…" : `Upload ${name}`}
       </button>
     </>
   );
@@ -100,15 +100,6 @@ const PRESETS: { value: Preset; label: string }[] = [
   { value: "all", label: "All time" },
   { value: "custom", label: "Custom range" },
 ];
-
-const STAGES: { value: ShipmentStage; label: string; pill: string }[] = [
-  { value: "uncovered", label: "Uncovered", pill: "bg-red-50 text-red-700 ring-red-200" },
-  { value: "covered", label: "Covered", pill: "bg-blue-50 text-blue-700 ring-blue-200" },
-  { value: "in_transit", label: "In transit", pill: "bg-amber-50 text-amber-800 ring-amber-200" },
-  { value: "delivered", label: "Delivered", pill: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
-  { value: "cancelled", label: "Cancelled", pill: "bg-slate-100 text-slate-600 ring-slate-200" },
-];
-const STAGE_ORDER = Object.fromEntries(STAGES.map((s, i) => [s.value, i])) as Record<ShipmentStage, number>;
 
 const field =
   "h-9 rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900 focus:outline-2 focus:outline-blue-500";
@@ -187,31 +178,31 @@ export function ShipmentBoard({
   const counts = useMemo(() => {
     const c = new Map<string, number>();
     for (const s of shipments) {
-      const key = carrierView ? s.stage : s.status;
+      const key = s.status;
       c.set(key, (c.get(key) ?? 0) + 1);
     }
     return c;
-  }, [shipments, carrierView]);
-  const customerStatuses = new Set(counts.keys());
-  if (stage) customerStatuses.add(stage);
-  const statusOptions = carrierView ? STAGES : Array.from(customerStatuses).sort().map(value => ({
+  }, [shipments]);
+  const statuses = new Set(counts.keys());
+  if (stage) statuses.add(stage);
+  const statusOptions = Array.from(statuses).sort().map(value => ({
     value, label: value, pill: "bg-slate-100 text-slate-800 ring-slate-300",
   }));
   const selectedShipment = selection && shipments.find(s => s.id === selection.id);
 
   const rows = useMemo(() => {
-    const filtered = stage ? shipments.filter((s) => (carrierView ? s.stage : s.status) === stage) : shipments;
+    const filtered = stage ? shipments.filter((s) => s.status === stage) : shipments;
     const dir = sort.dir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => {
-      const av = sort.key === "stage" ? (carrierView ? STAGE_ORDER[a.stage] : a.status) : a[sort.key];
-      const bv = sort.key === "stage" ? (carrierView ? STAGE_ORDER[b.stage] : b.status) : b[sort.key];
+      const av = sort.key === "stage" ? a.status : a[sort.key];
+      const bv = sort.key === "stage" ? b.status : b[sort.key];
       if (av == null && bv == null) return 0;
       if (av == null) return 1;
       if (bv == null) return -1;
       if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
       return String(av).localeCompare(String(bv), undefined, { numeric: true }) * dir;
     });
-  }, [shipments, stage, sort, carrierView]);
+  }, [shipments, stage, sort]);
 
   const apply = (next: Partial<typeof applied> = {}) =>
     setApplied({ from, to, customer, refType, ref, ...next });
@@ -457,18 +448,16 @@ export function ShipmentBoard({
                         POD
                       </th>
                     )}
-                    {!carrierView && !staff && <th scope="col" className="px-3 py-2.5">Load actions</th>}
+                    {!staff && <th scope="col" className="px-3 py-2.5">Load actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {rows.map((s) => {
-                    const st = carrierView ? STAGES[STAGE_ORDER[s.stage]] :
-                      { label: s.status, pill: "bg-slate-100 text-slate-800 ring-slate-300" };
                     return (
                       <tr key={s.id} className="hover:bg-blue-50/40">
                         <td className="whitespace-nowrap px-3 py-2">
-                          <span className={`inline-block rounded px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${st.pill}`}>
-                            {st.label}
+                          <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 ring-1 ring-inset ring-slate-300">
+                            {s.status}
                           </span>
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 font-mono text-blue-700">{s.loadNumber}</td>
@@ -505,6 +494,18 @@ export function ShipmentBoard({
                             )}
                           </td>
                         )}
+                        {carrierView && !staff && <td className="px-3 py-2">
+                          <div className="flex items-center gap-2 whitespace-nowrap">
+                            <a href={`/portal/carrier/track/${s.id}`} aria-label={"Track load " + s.loadNumber}
+                              className="rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
+                              Track load
+                            </a>
+                            {(["pod", "invoice"] as const).map(kind => (
+                              <LoadDocButton key={kind} kind={kind} loadNumber={s.loadNumber}
+                                count={s.uploads[kind]} disabled={s.loadNumber === "—"} onDone={docsDone} />
+                            ))}
+                          </div>
+                        </td>}
                         {!carrierView && !staff && <td className="px-3 py-2">
                           <div className="flex gap-2">
                             <a href={`/portal/customer/track/${s.id}`} aria-label={"Track load " + s.loadNumber}

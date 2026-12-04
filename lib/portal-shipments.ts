@@ -1,3 +1,4 @@
+import type { User } from "@supabase/supabase-js"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { createLoadsAdminClient } from "@/lib/supabase/loads-admin"
 import { PortalProblem, type Profile } from "./portal-contract"
@@ -144,9 +145,7 @@ export async function attachLoadDocuments(shipments: PortalShipment[]) {
   return shipments
 }
 
-/** True only when the load is assigned to a carrier record matching this login email. */
-export async function carrierOwnsLoad(email: string, loadNumber: string) {
-  const carriers = await carrierNamesForEmail(email)
+export async function carrierOwnsLoad(carriers: string[], loadNumber: string) {
   if (!carriers.length) return false
   const { count, error } = await createLoadsAdminClient()
     .from("shipments")
@@ -225,15 +224,32 @@ export async function customerShipment(profile: Profile, id: string) {
   return data
 }
 
-export async function carrierNamesForEmail(email: string) {
-  const normalized = email.trim().toLowerCase()
-  if (!normalized) return []
-  const { data, error } = await createLoadsAdminClient()
-    .from("carriers")
-    .select("name")
-    .ilike("email", normalized)
+/** Staff can link a secondary contact to a single carrier in protected Auth app_metadata. */
+export async function assignedCarrierNames(user: User, profile: Profile) {
+  if (profile.role !== "carrier" || profile.status === "suspended") return []
+  const carrierId: unknown = user.app_metadata?.portal_carrier_id
+  const directory = createLoadsAdminClient().from("carriers")
+  if (carrierId !== undefined) {
+    if (typeof carrierId !== "number" || !Number.isSafeInteger(carrierId) || carrierId <= 0) return []
+    const { data, error } = await directory.select("name").eq("id", carrierId).maybeSingle()
+    if (error) throw new Error(error.message)
+    return data?.name ? [String(data.name)] : []
+  }
+  if (profile.status !== "approved" || !user.email) return []
+  const email = user.email.trim().toLowerCase()
+  const pattern = email.replace(/[\\%_]/g, "\\$&")
+  const { data, error } = await directory.select("name,email").ilike("email", pattern)
   if (error) throw new Error(error.message)
-  return (data ?? [])
-    .map((c: { name: string | null }) => c.name)
-    .filter((n): n is string => Boolean(n))
+  return (data ?? []).filter(row => row.email?.toLowerCase() === email && row.name).map(row => String(row.name))
+}
+
+export async function carrierTrackingShipment(user: User, profile: Profile, id: string) {
+  const carriers = await assignedCarrierNames(user, profile)
+  if (!carriers.length) throw new PortalProblem("Shipment not found.", 404)
+  const { data, error } = await createLoadsAdminClient().from("shipments")
+    .select("shipment_id,status,tracking,current_location,location_updated_at,from_city,from_state,to_city,to_state")
+    .eq("id", id).in("carrier_name", carriers).maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!data) throw new PortalProblem("Shipment not found.", 404)
+  return data
 }

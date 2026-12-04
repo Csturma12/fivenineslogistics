@@ -66,6 +66,7 @@ export async function GET(request: Request) {
       email: user.email,
       staff,
       profile,
+      linkedCarrier: profile?.role === "carrier" && Number.isSafeInteger(user.app_metadata?.portal_carrier_id),
       hint: user.app_metadata?.role || "",
       company: user.app_metadata?.company || "",
       companyDocuments,

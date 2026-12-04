@@ -106,8 +106,8 @@ export function PortalSignIn({ role, trackingId }: { role: Role; trackingId?: st
       setError(messageForSignIn(signInErr.message))
       return
     }
-    router.replace(role === "customer" && trackingId && /^\d{1,18}$/.test(trackingId)
-      ? "/portal/customer/track/" + trackingId : role === "staff" ? "/agent-desk" : "/portal/home")
+    router.replace(role !== "staff" && trackingId && /^\d{1,18}$/.test(trackingId)
+      ? "/portal/" + role + "/track/" + trackingId : role === "staff" ? "/agent-desk" : "/portal/home")
     router.refresh()
   }
 

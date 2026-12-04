@@ -39,6 +39,31 @@ test("a 4 MB packet uses sign, direct Storage upload, then record without sendin
   assert.match(message, /Add another file/);
 });
 
+test("POD and invoice uploads preserve the selected load through storage and recording", async () => {
+  for (const load of ["10001", "10002"]) {
+    for (const kind of ["pod", "invoice"]) {
+      const form = uploadForm(new File(["test PDF"], "document.pdf", { type: "application/pdf" }), kind);
+      form.set("load", load);
+      const steps: string[] = [];
+      await uploadDocument(form, {
+        fetcher: async (_url, init) => {
+          const body = JSON.parse(String(init?.body));
+          assert.equal(body.kind, kind);
+          assert.equal(body.load, load);
+          steps.push(body.action);
+          return Response.json(body.action === "sign" ? { path: "reserved/path", token: "test" } : { ok: true });
+        },
+        uploadBytes: async (path) => {
+          assert.equal(path, "reserved/path");
+          steps.push("storage");
+          return { error: null };
+        },
+      });
+      assert.deepEqual(steps, ["sign", "storage", "record"]);
+    }
+  }
+});
+
 test("optional packet splitting stays a sign, Storage, split flow", async () => {
   const calls: string[] = [];
   const result = await uploadDocument(
