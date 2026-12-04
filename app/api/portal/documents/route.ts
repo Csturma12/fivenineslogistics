@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { splitCarrierPacket } from "@/lib/portal-doc-split";
-import { carrierOwnsLoad, cleanReference, customerShipment } from "@/lib/portal-shipments";
+import { assignedCarrierNames, carrierOwnsLoad, cleanReference, customerShipment } from "@/lib/portal-shipments";
 import {
   DOCUMENT_BUCKET,
   PortalProblem,
@@ -139,11 +139,10 @@ export async function POST(request: Request) {
     }
 
     if (LOAD_KINDS.includes(kind)) {
-      const profile = await requireProfile(user.id);
-      if (profile.role !== "carrier" || profile.status !== "approved")
-        throw new PortalProblem("Approved carrier accounts can add PODs and invoices.", 403);
+      const profile = await requireProfile(user.id, "carrier");
+      const carriers = await assignedCarrierNames(user, profile);
       const loadNumber = cleanReference(text(payload.load, 40));
-      if (!loadNumber || !(await carrierOwnsLoad(user.email || "", loadNumber)))
+      if (!loadNumber || !(await carrierOwnsLoad(carriers, loadNumber)))
         throw new PortalProblem("That load is not assigned to your carrier account.", 403);
       const db = createAdminClient();
 
@@ -160,7 +159,7 @@ export async function POST(request: Request) {
         if ((counted.count || 0) >= 20)
           throw new PortalProblem("Document limit reached for this load. Contact dispatch.");
         const safeName = rawName.replace(/[^a-zA-Z0-9._ -]/g, "_") || `document.${ext}`;
-        const path = `${user.id}/${randomUUID()}/${kind.toUpperCase()}-${loadNumber}-${safeName}`;
+        const path = `${user.id}/${randomUUID()}/${kind.toUpperCase()}-${loadNumber}~${safeName}`;
         const signed = result(await db.storage.from(DOCUMENT_BUCKET).createSignedUploadUrl(path));
         return Response.json({ path, token: signed!.token });
       }
@@ -170,6 +169,8 @@ export async function POST(request: Request) {
       if (!path.startsWith(`${user.id}/`) || path.split("/").length !== 3)
         throw new PortalProblem("Invalid upload. Please try again.");
       const fileName = path.slice(path.lastIndexOf("/") + 1);
+      if (!fileName.startsWith(`${kind.toUpperCase()}-${loadNumber}~`))
+        throw new PortalProblem("Choose this file again for the selected load.");
       const expectedMime = MIME_BY_EXT[extensionOf(fileName)];
       if (!expectedMime) throw new PortalProblem("Upload a PDF, JPG or PNG.");
       const existing = result(
@@ -201,7 +202,17 @@ export async function POST(request: Request) {
         name: fileName,
       });
       if (saved.error) {
-        await db.storage.from(DOCUMENT_BUCKET).remove([path]);
+        const { data: recorded, error: lookupError } = await db.from("fn_load_documents")
+          .select("load_number, kind").eq("path", path).maybeSingle();
+        if (lookupError)
+          throw new PortalProblem("Upload status could not be verified. Refresh before retrying.", 503);
+        if (recorded) {
+          if (recorded.load_number === loadNumber && recorded.kind === kind)
+            return Response.json({ ok: true, alreadyRecorded: true });
+          throw new PortalProblem("This upload was already saved with different details.", 409);
+        }
+        // Another recording request may commit after this lookup. Preserve the
+        // private object for the same-path retry so a saved POD cannot lose its bytes.
         throw new PortalProblem("Document could not be saved. Please try again.", 503);
       }
       return Response.json({ ok: true });
