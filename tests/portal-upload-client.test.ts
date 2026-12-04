@@ -74,6 +74,9 @@ test("a temporary load document record failure retries the reserved path without
     fetcher: async (_url, init) => {
       const body = JSON.parse(String(init?.body));
       if (body.action === "sign") return Response.json({ path: "fixture/pod", token: "test" });
+      assert.equal(body.action, "record");
+      assert.equal(body.kind, "pod");
+      assert.equal(body.load, "100");
       assert.equal(body.path, "fixture/pod");
       records++;
       return records === 1 ? Response.json({ error: "Retry" }, { status: 503 }) : Response.json({ ok: true });
