@@ -6,7 +6,7 @@ import type { CustomerFile } from "@/lib/customer-shipment-documents"
 import type { PortalShipment } from "@/lib/portal-shipments"
 import { uploadDocument } from "@/lib/portal-upload-client"
 
-export type ShipmentAction = "Documents" | "Track load" | "View invoice"
+export type ShipmentAction = "Documents" | "View invoice"
 
 async function listFiles(url: string): Promise<CustomerFile[]> {
   const res = await fetch(url, { cache: "no-store" })
@@ -19,9 +19,8 @@ export function CustomerShipmentDialog({ shipment, action, close }: {
   shipment: PortalShipment; action: ShipmentAction; close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const tracking = action === "Track load"
   const invoice = action === "View invoice"
-  const { data, error, mutate } = useSWR(tracking ? null : "/api/portal/shipments/files?shipment=" + shipment.id, listFiles)
+  const { data, error, mutate } = useSWR("/api/portal/shipments/files?shipment=" + shipment.id, listFiles)
   const [uploading, setUploading] = useState(false)
   const [message, setMessage] = useState("")
   useEffect(() => {
@@ -30,7 +29,6 @@ export function CustomerShipmentDialog({ shipment, action, close }: {
     return () => el.close()
   }, [])
   const files = data?.filter(file => file.kind === (invoice ? "invoice" : "document"))
-  const trackingLink = shipment.tracking && /^https:\/\//i.test(shipment.tracking) ? shipment.tracking : null
 
   return <dialog ref={dialog} aria-labelledby="shipment-action-title" onCancel={close}
     className="fixed inset-0 m-auto max-h-[85vh] w-[min(92vw,32rem)] overflow-auto rounded-xl border border-slate-200 bg-white p-6 text-slate-900 shadow-xl backdrop:bg-black/50">
@@ -39,14 +37,7 @@ export function CustomerShipmentDialog({ shipment, action, close }: {
       <button type="button" onClick={close} className="text-sm underline">Close</button>
     </div>
     <p className="mt-1 text-sm text-slate-600">{shipment.origin} → {shipment.destination}</p>
-    {tracking ? <div className="mt-4 space-y-2 text-sm">
-      <p>Status: {shipment.status}</p>
-      {shipment.location && <p>Last location: {shipment.location}</p>}
-      {shipment.locationUpdatedAt && <p>Last reported: {new Date(shipment.locationUpdatedAt).toLocaleString()}</p>}
-      {trackingLink ? <a href={trackingLink} target="_blank" rel="noreferrer" className="underline">Open tracking link</a>
-        : shipment.tracking && <p>{shipment.tracking}</p>}
-      {!shipment.location && !shipment.tracking && <p>No location update has been reported for this load yet.</p>}
-    </div> : <div className="mt-4 space-y-4 text-sm">
+    <div className="mt-4 space-y-4 text-sm">
       {invoice && <p>TAI will continue to send invoices as usual.</p>}
       {error ? <p role="alert">{error.message}</p> : !files ? <p role="status">Loading files…</p> :
         files.length ? <ul className="space-y-2">{files.map(file =>
@@ -77,6 +68,6 @@ export function CustomerShipmentDialog({ shipment, action, close }: {
         </button>
         {message && <p role="status">{message}</p>}
       </form>}
-    </div>}
+    </div>
   </dialog>
 }

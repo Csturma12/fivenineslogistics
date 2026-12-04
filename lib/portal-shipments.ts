@@ -223,7 +223,7 @@ export async function customerShipment(profile: Profile, id: string) {
   const customer = await resolveCustomerName(profile.customer_account_id)
   if (!customer) throw new PortalProblem("Unknown customer account.", 403)
   const { data, error } = await createLoadsAdminClient().from("shipments")
-    .select("id,shipment_id,customer_name,tai_attachments").eq("id", id).eq("customer_name", customer).maybeSingle()
+    .select("id,shipment_id,customer_name,tai_attachments,status,tracking,current_location,location_updated_at,from_city,from_state,to_city,to_state").eq("id", id).eq("customer_name", customer).maybeSingle()
   if (error) throw new Error(error.message)
   if (!data) throw new PortalProblem("Shipment not found.", 404)
   return data

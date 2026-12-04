@@ -504,7 +504,12 @@ export function ShipmentBoard({
                           </td>
                         )}
                         {!carrierView && !staff && <td className="px-3 py-2">
-                          <div className="flex gap-2">{(["Documents", "Track load", "View invoice"] as const).map(action =>
+                          <div className="flex gap-2">
+                            <a href={`/portal/customer/track/${s.id}`} aria-label={"Track load " + s.loadNumber}
+                              className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
+                              Track load
+                            </a>
+                            {(["Documents", "View invoice"] as const).map(action =>
                             <button type="button" key={action} aria-label={action + " for load " + s.loadNumber}
                               onClick={() => setSelection({ id: s.id, action })}
                               className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
