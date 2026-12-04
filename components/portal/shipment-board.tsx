@@ -61,7 +61,7 @@ function LoadDocButton({
         disabled={disabled || busy}
         onClick={() => input.current?.click()}
         title={added ? `${count} ${name} file${count === 1 ? "" : "s"} on file. Click to add another.` : `Add ${name} for load ${loadNumber}`}
-        aria-label={`Upload ${name} for load ${loadNumber}`}
+        aria-label={`Upload ${name} for load ${loadNumber}${added ? ` (${count} on file)` : ""}`}
         className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide ring-1 ring-inset transition disabled:cursor-not-allowed disabled:opacity-50 ${
           added
             ? "bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100"
@@ -256,7 +256,7 @@ export function ShipmentBoard({
       title={role === "carrier" ? "My loads" : "Shipments"}
     >
       <div className="flex flex-col gap-5">
-        <div role="group" aria-label="Filter by stage" className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Filter by status" className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             aria-pressed={stage === null}

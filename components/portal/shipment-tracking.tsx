@@ -43,7 +43,7 @@ export async function ShipmentTracking({ role, id }: { role: "customer" | "carri
     throw error
   }
   const providerUrl = /^https:\/\//i.test(shipment.tracking || "") ? shipment.tracking : null
-  const driverStatus = providerUrl ? null : await driverTrackingStatus(String(shipment.shipment_id), userId)
+  const driverStatus = providerUrl || !shipment.shipment_id ? null : await driverTrackingStatus(String(shipment.shipment_id), userId)
   const location = shipment.current_location?.trim()
   return <main className="mx-auto max-w-2xl px-5 py-12">
     <Link className="text-sm text-blue-800 underline" href={role === "carrier" ? "/portal" : "/portal/customer"}>Back to {role} portal</Link>

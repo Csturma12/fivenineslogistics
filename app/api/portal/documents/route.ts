@@ -159,7 +159,7 @@ export async function POST(request: Request) {
         if ((counted.count || 0) >= 20)
           throw new PortalProblem("Document limit reached for this load. Contact dispatch.");
         const safeName = rawName.replace(/[^a-zA-Z0-9._ -]/g, "_") || `document.${ext}`;
-        const path = `${user.id}/${randomUUID()}/${kind.toUpperCase()}-${loadNumber}-${safeName}`;
+        const path = `${user.id}/${randomUUID()}/${kind.toUpperCase()}-${loadNumber}~${safeName}`;
         const signed = result(await db.storage.from(DOCUMENT_BUCKET).createSignedUploadUrl(path));
         return Response.json({ path, token: signed!.token });
       }
@@ -169,7 +169,7 @@ export async function POST(request: Request) {
       if (!path.startsWith(`${user.id}/`) || path.split("/").length !== 3)
         throw new PortalProblem("Invalid upload. Please try again.");
       const fileName = path.slice(path.lastIndexOf("/") + 1);
-      if (!fileName.startsWith(`${kind.toUpperCase()}-${loadNumber}-`))
+      if (!fileName.startsWith(`${kind.toUpperCase()}-${loadNumber}~`))
         throw new PortalProblem("Choose this file again for the selected load.");
       const expectedMime = MIME_BY_EXT[extensionOf(fileName)];
       if (!expectedMime) throw new PortalProblem("Upload a PDF, JPG or PNG.");
@@ -202,7 +202,9 @@ export async function POST(request: Request) {
         name: fileName,
       });
       if (saved.error) {
-        await db.storage.from(DOCUMENT_BUCKET).remove([path]);
+        const afterError = result(await db.from("fn_load_documents").select("load_number, kind").eq("path", path).maybeSingle());
+        if (afterError?.load_number === loadNumber && afterError?.kind === kind)
+          return Response.json({ ok: true, alreadyRecorded: true });
         throw new PortalProblem("Document could not be saved. Please try again.", 503);
       }
       return Response.json({ ok: true });

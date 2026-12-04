@@ -226,16 +226,17 @@ export async function customerShipment(profile: Profile, id: string) {
 
 /** Staff can link a secondary contact to a single carrier in protected Auth app_metadata. */
 export async function assignedCarrierNames(user: User, profile: Profile) {
-  if (profile.role !== "carrier" || profile.status === "suspended") return []
+  if (profile.role !== "carrier" || profile.status !== "approved") return []
   const carrierId: unknown = user.app_metadata?.portal_carrier_id
   const directory = createLoadsAdminClient().from("carriers")
-  if (carrierId !== undefined) {
+  if (carrierId != null) {
+    if (profile.highway_status !== "verified") return []
     if (typeof carrierId !== "number" || !Number.isSafeInteger(carrierId) || carrierId <= 0) return []
     const { data, error } = await directory.select("name").eq("id", carrierId).maybeSingle()
     if (error) throw new Error(error.message)
     return data?.name ? [String(data.name)] : []
   }
-  if (profile.status !== "approved" || !user.email) return []
+  if (!user.email) return []
   const email = user.email.trim().toLowerCase()
   const pattern = email.replace(/[\\%_]/g, "\\$&")
   const { data, error } = await directory.select("name,email").ilike("email", pattern)

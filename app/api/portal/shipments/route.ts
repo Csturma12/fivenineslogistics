@@ -35,12 +35,12 @@ export async function GET(request: Request) {
         role === "carrier"
           ? { kind: "all" }
           : { kind: "all", customer: params.get("customer")?.slice(0, 120) || undefined };
+    } else if (profile?.status !== "approved") {
+      notice = "Your shipments appear here once dispatch approves your account.";
     } else if (role === "carrier" && profile) {
       const carriers = await assignedCarrierNames(user, profile);
       if (carriers.length) scope = { kind: "carrier", carriers };
       else notice = "Contact dispatch to link your login to your assigned loads.";
-    } else if (profile?.status !== "approved") {
-      notice = "Your shipments appear here once dispatch approves your account.";
     } else if (role === "customer") {
       const organizationId = await resolveCustomerOrganization(String(profile.customer_account_id || ""));
       if (organizationId) scope = { kind: "customer", organizationId };
