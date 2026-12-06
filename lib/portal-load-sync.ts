@@ -10,6 +10,7 @@ type OpenShipment = {
   shipment_id: string | number | null;
   status: string | null;
   carrier_name: string | null;
+  customer_tai_organization_id?: string | number | null;
   from_city: string | null;
   from_state: string | null;
   to_city: string | null;
@@ -20,9 +21,10 @@ type OpenShipment = {
   total_weight: number | string | null;
 };
 
-// No buy/sell/customer columns: rates are never posted to carriers.
+// No buy/sell/customer name columns: rates and customer names are never read here.
+// customer_tai_organization_id is server-only customer scoping stripped by carrierLoad().
 const COLUMNS =
-  "id,shipment_id,status,carrier_name,from_city,from_state,to_city,to_state,ship_date,delivery_date,equipment_type,total_weight";
+  "id,shipment_id,status,carrier_name,customer_tai_organization_id,from_city,from_state,to_city,to_state,ship_date,delivery_date,equipment_type,total_weight";
 
 const MIN_INTERVAL_MS = 60_000;
 const FORCED_MIN_INTERVAL_MS = 15_000;
@@ -33,6 +35,36 @@ const running = new Map<string, Promise<number>>();
 function weight(value: number | string | null) {
   const n = value == null || value === "" ? NaN : Number(value);
   return Number.isFinite(n) && n > 0 && n <= 2_000_000 ? n : null;
+}
+
+function customerAccountId(value: string | number | null | undefined): string | null {
+  const trimmed = value == null ? "" : String(value).trim();
+  return /^[1-9]\d*$/.test(trimmed) ? trimmed : null;
+}
+
+export function openShipmentToLoadRow(r: OpenShipment, now: string) {
+  return {
+    external_id: String(r.shipment_id),
+    status: "available",
+    // Preserve server-only TAI customer scope so fn_ingest_loads never wipes
+    // customer_account_id or triggers customer_scope_withdrawn on PFD-synced loads.
+    customer_account_id: customerAccountId(r.customer_tai_organization_id),
+    origin_city: r.from_city,
+    origin_state: r.from_state,
+    dest_city: r.to_city,
+    dest_state: r.to_state,
+    pickup_date: r.ship_date,
+    delivery_date:
+      r.delivery_date && r.ship_date && r.delivery_date < r.ship_date ? null : r.delivery_date,
+    equipment: r.equipment_type || null,
+    weight_lbs: weight(r.total_weight),
+    dimensions: null,
+    carrier_offer_usd: null,
+    auto_book: false,
+    tracking_location: null,
+    tracking_at: null,
+    updated_at: now,
+  };
 }
 
 function closedStatus(row: OpenShipment | undefined) {
@@ -67,26 +99,7 @@ async function runSync(window: PickupWindow) {
   const open = shipments.filter(
     (r) => r.shipment_id != null && r.from_city && r.from_state && r.to_city && r.to_state,
   );
-  const rows = open.map((r) => ({
-    external_id: String(r.shipment_id),
-    status: "available",
-    customer_account_id: null,
-    origin_city: r.from_city,
-    origin_state: r.from_state,
-    dest_city: r.to_city,
-    dest_state: r.to_state,
-    pickup_date: r.ship_date,
-    delivery_date:
-      r.delivery_date && r.ship_date && r.delivery_date < r.ship_date ? null : r.delivery_date,
-    equipment: r.equipment_type || null,
-    weight_lbs: weight(r.total_weight),
-    dimensions: null,
-    carrier_offer_usd: null,
-    auto_book: false,
-    tracking_location: null,
-    tracking_at: null,
-    updated_at: now,
-  }));
+  const rows = open.map((r) => openShipmentToLoadRow(r, now));
 
   let written = 0;
   for (let i = 0; i < rows.length; i += 100) {

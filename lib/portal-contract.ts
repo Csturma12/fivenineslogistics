@@ -99,6 +99,15 @@ export type PortalBooking = {
   status: string;
   source: string;
 };
+export type PortalLoadDoc = {
+  id: string;
+  user_id?: string;
+  load_number: string;
+  kind: "pod" | "invoice";
+  name: string;
+  created_at: string;
+  company?: string;
+};
 export type Workspace = {
   email: string;
   staff: boolean;
@@ -111,6 +120,7 @@ export type Workspace = {
   loadsUnchanged?: boolean;
   documents: PortalDoc[];
   companyDocuments: PortalDoc[];
+  loadDocuments?: PortalLoadDoc[];
   loads: PortalLoad[];
   bids: PortalBid[];
   requests: PortalRequest[];

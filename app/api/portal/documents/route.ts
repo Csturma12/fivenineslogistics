@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { splitCarrierPacket } from "@/lib/portal-doc-split";
 import { assignedCarrierNames, carrierOwnsLoad, cleanReference, customerShipment } from "@/lib/portal-shipments";
@@ -8,8 +9,10 @@ import {
   text,
   uuid,
 } from "@/lib/portal-contract";
+import { PORTAL_DISPATCH_EMAIL } from "@/lib/portal-notification";
 import {
   failure,
+  flushNotifications,
   portalIdentity,
   recordedDocumentState,
   requireProfile,
@@ -44,8 +47,43 @@ export async function GET(request: Request) {
   try {
     const { user, staff } = await portalIdentity();
     const query = new URL(request.url).searchParams;
-    const company = query.get("company") === "1";
     const db = createAdminClient();
+    if (query.has("loadDoc")) {
+      const id = uuid(query.get("loadDoc"));
+      if (!staff) {
+        const profile = await requireProfile(user.id, "carrier");
+        if (profile.status !== "approved")
+          throw new PortalProblem("This account does not have access to that action.", 403);
+      }
+      let lookup = db
+        .from("fn_load_documents")
+        .select("id,user_id,load_number,kind,path,name")
+        .eq("id", id);
+      if (!staff) lookup = lookup.eq("user_id", user.id);
+      const doc = result(await lookup.maybeSingle()) as {
+        id: string;
+        user_id: string;
+        load_number: string;
+        kind: string;
+        path: string;
+        name: string;
+      } | null;
+      if (!doc) throw new PortalProblem("Document not found.", 404);
+      const signed = result(
+        await db.storage
+          .from(DOCUMENT_BUCKET)
+          .createSignedUrl(doc.path, 60, { download: doc.name }),
+      );
+      return new Response(null, {
+        status: 303,
+        headers: {
+          Location: signed!.signedUrl,
+          "Cache-Control": "private, no-store",
+          "Referrer-Policy": "no-referrer",
+        },
+      });
+    }
+    const company = query.get("company") === "1";
     let lookup = db
       .from(company ? "fn_company_documents" : "fn_documents")
       .select("*")
@@ -215,10 +253,31 @@ export async function POST(request: Request) {
         // private object for the same-path retry so a saved POD cannot lose its bytes.
         throw new PortalProblem("Document could not be saved. Please try again.", 503);
       }
+      const label = kind === "pod" ? "POD" : "invoice";
+      const carrierLabel = profile.company?.trim() || "Carrier";
+      const displayName = fileName.includes("~") ? fileName.slice(fileName.indexOf("~") + 1) : fileName;
+      try {
+        const notify = await db.from("fn_notifications").insert({
+          recipient: PORTAL_DISPATCH_EMAIL,
+          subject: `Carrier ${label} uploaded - Load ${loadNumber}`,
+          detail: `${carrierLabel} uploaded a ${label} (${displayName}) for load ${loadNumber}. Review it in /agent-desk under Load documents.`,
+        });
+        if (notify.error) {
+          console.error("Load document notification insert failed", notify.error.message);
+        } else {
+          after(flushNotifications);
+        }
+      } catch (notifyErr) {
+        console.error(
+          "Load document notification failed",
+          notifyErr instanceof Error ? notifyErr.message : notifyErr,
+        );
+      }
       return Response.json({ ok: true });
     }
 
     const company = kind === "company";
+    let isCustomerUpload = false;
 
     if (company) {
       if (!staff) throw new PortalProblem("Agent desk access required.", 403);
@@ -230,6 +289,7 @@ export async function POST(request: Request) {
         profile.role === "carrier" ? CARRIER_KINDS : CUSTOMER_KINDS;
       if (!allowed.includes(kind))
         throw new PortalProblem("Choose a document type.");
+      isCustomerUpload = profile.role === "customer" && CUSTOMER_KINDS.includes(kind);
     }
 
     const db = createAdminClient();
@@ -312,9 +372,10 @@ export async function POST(request: Request) {
     let saved;
     if (company) {
       saved = await db.from("fn_company_documents").insert({ title, path });
-    } else if (shipmentFolder) {
-      // fn_add_document reopens onboarding. Shipment paperwork must preserve
-      // the customer's approval and their access to the shipment board.
+    } else if (shipmentFolder || isCustomerUpload) {
+      // fn_add_document reopens onboarding. Customer paperwork (both shipment-
+      // attached and account-level) must preserve approval and shipment-board
+      // access; carrier onboarding docs still go through fn_add_document.
       saved = await db.from("fn_documents").insert({ user_id: user.id, kind, path, name: fileName });
     } else {
       saved = await db.rpc("fn_add_document", {

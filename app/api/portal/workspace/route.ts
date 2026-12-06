@@ -14,6 +14,7 @@ import {
   uuid,
   calendarDate,
   PortalProblem,
+  type PortalLoadDoc,
 } from "@/lib/portal-contract";
 import {
   failure,
@@ -35,6 +36,7 @@ export const dynamic = "force-dynamic";
 const LOAD_FIELDS =
   "id,status,origin_city,origin_state,dest_city,dest_state,pickup_date,delivery_date,equipment,weight_lbs,dimensions,auto_book,carrier_offer_usd";
 const DOCUMENT_FIELDS = "id,user_id,kind,name,created_at,included_kinds,reviewed_at";
+const LOAD_DOCUMENT_FIELDS = "id,user_id,load_number,kind,name,created_at";
 const DOCUMENT_CHECK_FIELDS = "id,kind,included_kinds,reviewed_at";
 const loadVersionToken = (scope: string, version: string, eligibility?: string) =>
   JSON.stringify([scope, version, eligibility]);
@@ -73,6 +75,7 @@ export async function GET(request: Request) {
       companyDocuments,
       highwayUrl: safeHighwayUrl(process.env.HIGHWAY_SETUP_URL),
       documents: [],
+      loadDocuments: [] as PortalLoadDoc[],
       loads: [],
       bids: [],
       requests: [],
@@ -82,6 +85,7 @@ export async function GET(request: Request) {
       const [
         profiles,
         documents,
+        loadDocuments,
         bids,
         bookings,
         requests,
@@ -99,6 +103,11 @@ export async function GET(request: Request) {
           .select(DOCUMENT_FIELDS)
           .order("created_at", { ascending: false })
           .limit(1000),
+        db
+          .from("fn_load_documents")
+          .select(`${LOAD_DOCUMENT_FIELDS},fn_profiles(company)`)
+          .order("created_at", { ascending: false })
+          .limit(50),
         db
           .from("fn_bids")
           .select("*")
@@ -132,11 +141,36 @@ export async function GET(request: Request) {
           .order("company")
           .limit(5000),
       ]);
+      const profileList = (result(profiles) || []) as Array<{ user_id: string; company?: string }>;
+      const companyByUser = new Map(profileList.map((p) => [p.user_id, p.company || ""]));
+      const rawLoadDocs = (result(loadDocuments) || []) as Array<{
+        id: string;
+        user_id: string;
+        load_number: string;
+        kind: "pod" | "invoice";
+        name: string;
+        created_at: string;
+        fn_profiles?: { company?: string | null } | Array<{ company?: string | null }> | null;
+      }>;
+      const formattedLoadDocuments: PortalLoadDoc[] = rawLoadDocs.map((doc) => {
+        const joined = Array.isArray(doc.fn_profiles) ? doc.fn_profiles[0] : doc.fn_profiles;
+        const company = joined?.company?.trim() || companyByUser.get(doc.user_id)?.trim() || "";
+        return {
+          id: doc.id,
+          user_id: doc.user_id,
+          load_number: doc.load_number,
+          kind: doc.kind,
+          name: doc.name,
+          created_at: doc.created_at,
+          ...(company ? { company } : {}),
+        };
+      });
       return Response.json(
         {
           ...base,
-          profiles: result(profiles),
+          profiles: profileList,
           documents: result(documents),
+          loadDocuments: formattedLoadDocuments,
           bids: result(bids),
           bookings: result(bookings),
           requests: result(requests),
@@ -190,6 +224,17 @@ export async function GET(request: Request) {
             .order("created_at", { ascending: false })
             .limit(200),
         ) || [];
+      const loadDocuments: PortalLoadDoc[] =
+        profile.role === "carrier" && profile.status === "approved"
+          ? ((result(
+              await db
+                .from("fn_load_documents")
+                .select(LOAD_DOCUMENT_FIELDS)
+                .eq("user_id", user.id)
+                .order("created_at", { ascending: false })
+                .limit(100),
+            ) || []) as PortalLoadDoc[])
+          : [];
       const historyIds = [
         ...new Set([...bids, ...bookings].map((row) => row.load_id)),
       ];
@@ -253,7 +298,7 @@ export async function GET(request: Request) {
       );
       return Response.json(
         {
-          ...base, documents, requests, bids, bookings, loads, historyLoads, loadWindow,
+          ...base, documents, loadDocuments, requests, bids, bookings, loads, historyLoads, loadWindow,
           ...(loadVersion ? { loadVersion, loadsUnchanged } : {}),
         },
         { headers: { "Cache-Control": "private, no-store" } },

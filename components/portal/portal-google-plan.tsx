@@ -7,7 +7,12 @@ import type { PlanCity, PlanLane } from "./portal-lane-plan"
 
 const FallbackMap = dynamic(() => import("./portal-plan-surface"), { ssr: false })
 const namespace = "http://www.w3.org/2000/svg"
-type Props = { lanes: PlanLane[]; cities: PlanCity[]; onLane: (lane: PlanLane) => void }
+type Props = {
+  lanes: PlanLane[]
+  cities: PlanCity[]
+  onLane: (lane: PlanLane) => void
+  role?: "carrier" | "customer"
+}
 type Point = { x: number; y: number }
 type Project = (position: PlanCity["position"]) => Point
 
@@ -25,11 +30,12 @@ function title(element: SVGElement, text: string) {
 }
 
 export default function PortalGooglePlan(props: Props) {
-  const { lanes, cities, onLane } = props
+  const { lanes, cities, onLane, role = "customer" } = props
   const container = useRef<HTMLDivElement>(null)
   // The shared browser loader uses the runtime Maps JavaScript SDK.
   const [map, setMap] = useState<any>(null)
   const [failed, setFailed] = useState(!MAPS_KEY)
+  const [hoverLabel, setHoverLabel] = useState<string | null>(null)
   const previousBounds = useRef("")
   useEffect(() => {
     if (!MAPS_KEY) return
@@ -66,10 +72,20 @@ export default function PortalGooglePlan(props: Props) {
       const hit = svg("path", { role: "button", tabindex: 0, fill: "none", stroke: "transparent", "stroke-width": 14 })
       hit.style.pointerEvents = "stroke"
       hit.style.cursor = "pointer"
-      title(hit, `${lane.origin} → ${lane.destination} · ${lane.count} ${lane.count === 1 ? "pickup" : "pickups"} · ${lane.matched ? "Nearby match" : "Request capacity"} on ${lane.pickupDate}`)
+      const actionLabel = lane.matched ? "Nearby match" : role === "carrier" ? "Booked corridor" : "Request capacity"
+      const label = `${lane.origin} → ${lane.destination} · ${lane.count} ${lane.count === 1 ? "pickup" : "pickups"} · ${actionLabel} on ${lane.pickupDate}`
+      title(hit, label)
       const highlight = (on: boolean) => path.setAttribute("opacity", on ? "1" : "0.85")
-      hit.onfocus = hit.onmouseenter = () => { highlight(true); hit.setAttribute("stroke", "#ffffff55") }
-      hit.onblur = hit.onmouseleave = () => { highlight(false); hit.setAttribute("stroke", "transparent") }
+      hit.onfocus = hit.onmouseenter = () => {
+        highlight(true)
+        hit.setAttribute("stroke", "#ffffff55")
+        setHoverLabel(label)
+      }
+      hit.onblur = hit.onmouseleave = () => {
+        highlight(false)
+        hit.setAttribute("stroke", "transparent")
+        setHoverLabel((current) => (current === label ? null : current))
+      }
       hit.onclick = e => { e.stopPropagation(); onLane(lane) }
       hit.onkeydown = e => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onLane(lane) }
@@ -85,9 +101,15 @@ export default function PortalGooglePlan(props: Props) {
     }
     for (const city of cities) {
       const group = svg("g", { "pointer-events": "visiblePainted" })
-      const facts = [city.pickups && `${city.pickups} pickups`, city.deliveries && `${city.deliveries} deliveries`,
-        city.trucks && `${city.trucks} trucks getting empty`].filter(Boolean)
-      title(group, [city.label, ...facts].join(" · "))
+      const facts = [
+        city.pickups && `${city.pickups} ${city.pickups === 1 ? "pickup" : "pickups"}`,
+        city.deliveries && `${city.deliveries} ${city.deliveries === 1 ? "delivery" : "deliveries"}`,
+        city.trucks && `${city.trucks} ${city.trucks === 1 ? "truck" : "trucks"} getting empty`,
+      ].filter(Boolean)
+      const label = [city.label, ...facts].join(" · ")
+      title(group, label)
+      group.onmouseenter = () => setHoverLabel(label)
+      group.onmouseleave = () => setHoverLabel((current) => (current === label ? null : current))
       const radius = Math.min(11, 3.5 + Math.sqrt(city.pickups) * 1.4)
       if (city.trucks) group.append(svg("circle", { r: Math.max(8, radius + 4), fill: "none", stroke: "#a78bfa", "stroke-width": 2 }))
       if (city.pickups) group.append(svg("circle", { r: radius, fill: "#fbbf24", stroke: "#0b1220" }))
@@ -113,8 +135,24 @@ export default function PortalGooglePlan(props: Props) {
       previousBounds.current = bounds.toUrlValue()
       map.fitBounds(bounds, 38)
     }
-    return () => overlay.setMap(null)
-  }, [map, failed, lanes, cities, onLane])
+    return () => {
+      setHoverLabel(null)
+      overlay.setMap(null)
+    }
+  }, [map, failed, lanes, cities, onLane, role])
 
-  return failed ? <FallbackMap {...props} /> : <div ref={container} className="absolute inset-0 bg-[#11161b]" role="region" aria-label="Five Nines Lane Plan Google map" />
+  if (failed) return <FallbackMap lanes={lanes} cities={cities} onLane={onLane} />
+  return (
+    <>
+      <div ref={container} className="absolute inset-0 bg-[#0f172a]" role="region" aria-label="Five Nines Lane Plan Google map" />
+      {hoverLabel ? (
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute bottom-3 left-3 right-14 z-10 max-w-xl rounded-lg border border-slate-600/80 bg-[#0b1220]/95 px-3 py-2 text-xs font-medium text-slate-100 shadow-lg backdrop-blur-xs"
+        >
+          {hoverLabel}
+        </div>
+      ) : null}
+    </>
+  )
 }

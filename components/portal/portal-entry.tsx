@@ -42,86 +42,113 @@ export async function PortalEntry({ role }: { role: PortalRole }) {
       // password we handed out). Self-signups already chose their own password.
       (profile?.customer_account_id || user.email?.endsWith(`@${PORTAL_USERNAME_DOMAIN}`)) &&
       user.user_metadata?.portal_password_reviewed !== true) {
-    return <main>
-      <SiteHeader />
-      <section className="mx-auto max-w-xl px-4 py-14">
-        <ResetPasswordForm firstSignIn />
-      </section>
-      <SiteFooter />
-    </main>;
+    return (
+      <>
+        <SiteHeader />
+        <main className="border-t border-border bg-grid-technical">
+          <section className="mx-auto max-w-xl px-4 py-12 sm:py-16">
+            <ResetPasswordForm firstSignIn />
+          </section>
+        </main>
+        <SiteFooter />
+      </>
+    );
   }
 
   return (
-    <main>
+    <>
       <SiteHeader />
-      {canUsePortalSamples(identity) ? (
-        <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
-          <Link className="text-sm font-medium text-primary underline underline-offset-4" href="/portal/test">Test carrier and customer portals with sample data →</Link>
-        </div>
-      ) : null}
-      {user ? <PortalWorkspace initialRole={role} /> : (
-        <section className="border-t border-border bg-grid-technical">
-          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
-            <div className="mb-8 flex flex-wrap items-end justify-between gap-5">
-              <div>
-                <p className="font-mono text-xs uppercase tracking-wider text-primary">
-                  Ship Five Nines · Control Tower Access
-                </p>
-                <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
-                  {role === "carrier" ? "Carrier portal" : "Shipper & customer portal"}
-                </h1>
-                <p className="mt-3 max-w-2xl text-base leading-7 text-muted-foreground">
-                  {role === "carrier"
-                    ? "Complete your setup, find available lanes and send your bid to dispatch. Load-board access opens after approval."
-                    : "Request capacity, access company documents and follow shipments linked to your verified account."}
-                </p>
-              </div>
-              <div
-                role="navigation"
-                aria-label="Switch portal role"
-                className="inline-flex rounded-lg border border-border bg-card p-1 shadow-xs"
-              >
-                <Link
-                  href="/portal/customer"
-                  aria-current={role === "customer" ? "page" : undefined}
-                  className={`inline-flex items-center gap-2 rounded-md px-3.5 py-2 font-mono text-xs uppercase tracking-wider transition-colors ${
-                    role === "customer"
-                      ? "bg-navy text-navy-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <FiveNinesMark className="h-4 w-4 shrink-0" />
-                  Shipper Portal
-                </Link>
-                <Link
-                  href="/portal"
-                  aria-current={role === "carrier" ? "page" : undefined}
-                  className={`inline-flex items-center gap-2 rounded-md px-3.5 py-2 font-mono text-xs uppercase tracking-wider transition-colors ${
-                    role === "carrier"
-                      ? "bg-navy text-navy-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <FiveNinesFlatbedMark className="h-4 w-4 shrink-0" />
-                  Carrier Portal
-                </Link>
-              </div>
+      <main>
+        {canUsePortalSamples(identity) ? (
+          <div className="border-b border-border bg-card">
+            <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 lg:px-8">
+              <Link className="text-sm font-medium text-primary underline underline-offset-4" href="/portal/test">
+                Test carrier and customer portals with sample data →
+              </Link>
             </div>
-            <PortalSignIn role={role} />
           </div>
-        </section>
-      )}
-      <section aria-label="Five Nines freight activity" className="mx-auto max-w-[100rem] px-4 pb-10 sm:px-6 sm:pb-14">
-        <PortalFreightVisit key={role}>
-          <PortalLanePlan allowCustomDates={role === "customer"} />
-          <div className="mx-auto max-w-6xl">
-            <EmptyTrucks />
-            <FreightStateBalance />
-            <PickupLaneBoard />
-          </div>
-        </PortalFreightVisit>
-      </section>
+        ) : null}
+        {user ? (
+          <PortalWorkspace initialRole={role} />
+        ) : (
+          <>
+            <section className="border-t border-border bg-grid-technical">
+              <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-10">
+                <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-wider text-primary">
+                      Ship Five Nines · Portal Access
+                    </p>
+                    <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+                      {role === "carrier" ? "Carrier portal" : "Shipper & customer portal"}
+                    </h1>
+                    <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
+                      {role === "carrier"
+                        ? "Complete your setup, find available lanes and send your bid to dispatch. Load-board access opens after approval."
+                        : "Request capacity, access company documents and follow shipments linked to your verified account."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <a
+                      href="#portal-plan-title"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                    >
+                      View live freight network ↓
+                    </a>
+                    <div
+                      role="navigation"
+                      aria-label="Switch portal role"
+                      className="inline-flex rounded-lg border border-border bg-card p-1 shadow-xs"
+                    >
+                      <Link
+                        href="/portal/customer"
+                        aria-current={role === "customer" ? "page" : undefined}
+                        className={`inline-flex items-center gap-2 rounded-md px-3.5 py-2 font-mono text-xs uppercase tracking-wider transition-colors ${
+                          role === "customer"
+                            ? "bg-navy text-navy-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <FiveNinesMark className="h-4 w-4 shrink-0" />
+                        Shipper Portal
+                      </Link>
+                      <Link
+                        href="/portal"
+                        aria-current={role === "carrier" ? "page" : undefined}
+                        className={`inline-flex items-center gap-2 rounded-md px-3.5 py-2 font-mono text-xs uppercase tracking-wider transition-colors ${
+                          role === "carrier"
+                            ? "bg-navy text-navy-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <FiveNinesFlatbedMark className="h-4 w-4 shrink-0" />
+                        Carrier Portal
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+                <PortalSignIn role={role} />
+              </div>
+            </section>
+            <section
+              aria-label="Five Nines freight activity"
+              className="border-t border-border bg-background py-10 sm:py-14"
+            >
+              <div className="mx-auto max-w-[100rem] px-4 sm:px-6">
+                <PortalFreightVisit key={role}>
+                  <PortalLanePlan allowCustomDates={role === "customer"} role={role} />
+                  <div className="mx-auto max-w-6xl">
+                    <EmptyTrucks />
+                    <FreightStateBalance />
+                    <PickupLaneBoard />
+                  </div>
+                </PortalFreightVisit>
+              </div>
+            </section>
+          </>
+        )}
+      </main>
       <SiteFooter />
-    </main>
+    </>
   );
 }
