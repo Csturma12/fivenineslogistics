@@ -592,7 +592,8 @@ export function ShipmentBoard({
                             {!staff && (
                               <td className="px-3 py-2">
                                 <a
-                                  href={`/portal/${carrierView ? "carrier" : "customer"}/track/${s.id}`}
+                                  href={s.trackingUrl ?? `/portal/${carrierView ? "carrier" : "customer"}/track/${s.id}`}
+                                  {...(s.trackingUrl ? { target: "_blank", rel: "noopener noreferrer" } : {})}
                                   aria-label={"Track load " + s.loadNumber}
                                   className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50"
                                 >

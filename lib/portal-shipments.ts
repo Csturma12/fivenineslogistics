@@ -2,7 +2,7 @@ import type { User } from "@supabase/supabase-js"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { createLoadsAdminClient } from "@/lib/supabase/loads-admin"
 import { PortalProblem, type Profile } from "./portal-contract"
-import { customerHubFiles, HIDDEN_CUSTOMER_PATTERNS, isHiddenPortalCustomer, moneyColumnFor, type MoneyColumn, type PortalFile } from "./portal-shipment-view"
+import { customerHubFiles, HIDDEN_CUSTOMER_PATTERNS, isHiddenPortalCustomer, moneyColumnFor, trackingLinkFor, type MoneyColumn, type PortalFile } from "./portal-shipment-view"
 
 export type { MoneyColumn, PortalFile }
 
@@ -19,6 +19,8 @@ export type PortalShipment = {
   location: string | null
   locationUpdatedAt: string | null
   tracking: string | null
+  /** Live tracking link (MacroPoint from TAI, or the carrier's own). Null when the load has none. */
+  trackingUrl: string | null
   pickup: string | null
   delivery: string | null
   origin: string
@@ -61,6 +63,7 @@ type Row = {
   current_location: string | null
   location_updated_at?: string | null
   tracking?: string | null
+  notes?: string | null
   ship_date: string | null
   delivery_date: string | null
   from_city: string | null
@@ -119,7 +122,8 @@ function toShipment(row: Row, includeCustomer: boolean, money: MoneyColumn, with
     carrier: row.carrier_name || null,
     location: row.current_location || null,
     locationUpdatedAt: row.location_updated_at || null,
-    tracking: row.tracking || null,
+    tracking: includeCustomer ? row.tracking || null : null,
+    trackingUrl: trackingLinkFor(row.tracking, row.notes),
     pickup: isIsoDate(row.ship_date?.slice(0, 10)) ? row.ship_date!.slice(0, 10) : null,
     delivery: isIsoDate(row.delivery_date?.slice(0, 10)) ? row.delivery_date!.slice(0, 10) : null,
     origin: place(row.from_city, row.from_state),
@@ -180,7 +184,10 @@ export async function queryShipments(scope: ShipmentScope, query: ShipmentQuery)
   const columns = [
     BASE_COLUMNS,
     money,
-    ...(includeCustomer ? ["customer_name", "tracking", "location_updated_at"] : []),
+    // Read for every scope to find the tracking link; the note text itself is never returned.
+    "tracking",
+    "notes",
+    ...(includeCustomer ? ["customer_name", "location_updated_at"] : []),
     ...(withFiles ? ["tai_attachments"] : []),
   ].join(", ")
   let q = createLoadsAdminClient()

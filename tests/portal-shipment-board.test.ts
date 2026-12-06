@@ -8,7 +8,7 @@ import type { PortalShipment } from "../lib/portal-shipments";
 
 const shipment: PortalShipment = {
   id: "42", loadNumber: "132600001", stage: "delivered", status: "Delivered", customer: null,
-  carrier: "ACME TRUCKING", location: null, locationUpdatedAt: null, tracking: null,
+  carrier: "ACME TRUCKING", location: null, locationUpdatedAt: null, tracking: null, trackingUrl: null,
   pickup: "2026-12-01", delivery: "2026-12-02", origin: "Houston, TX", destination: "Dallas, TX",
   weight: 42000, equipment: "Flatbed", po: "PO-77", podOnFile: true, uploads: { pod: 0, invoice: 0 },
   amount: 1850,
@@ -17,7 +17,10 @@ const shipment: PortalShipment = {
     { kind: "pod", name: "signed.pdf", href: "/api/portal/shipments/files?shipment=42&tai=2" },
   ],
 };
-const noPaperwork: PortalShipment = { ...shipment, id: "43", loadNumber: "132600002", status: "Dispatched", stage: "in_transit", amount: null, files: [] };
+const noPaperwork: PortalShipment = {
+  ...shipment, id: "43", loadNumber: "132600002", status: "Dispatched", stage: "in_transit", amount: null, files: [],
+  trackingUrl: "https://macropoint-lite.com/Gateway.aspx?Token=sample",
+};
 
 function render(props: Parameters<typeof ShipmentBoard>[0], showCustomer: boolean) {
   const data = { shipments: [shipment, noPaperwork], showCustomer };
@@ -52,4 +55,12 @@ test("a carrier sees the lane, their pay, tracking and upload buttons, and no cu
   assert.match(html, /href="\/portal\/carrier\/track\/42"/);
   assert.match(html, /Upload POD/);
   assert.doesNotMatch(html, /PO-77|tai=1|Invoice for load|>Cost</);
+});
+
+test("Track load opens the load's MacroPoint link in a new tab, and the portal tracking page when there is none", () => {
+  for (const role of ["customer", "carrier"] as const) {
+    const html = render({ role, staff: false }, false);
+    assert.match(html, /<a href="https:\/\/macropoint-lite\.com\/Gateway\.aspx\?Token=sample" target="_blank" rel="noopener noreferrer" aria-label="Track load 132600002"/);
+    assert.match(html, new RegExp(`<a href="/portal/${role}/track/42" aria-label="Track load 132600001"`));
+  }
 });

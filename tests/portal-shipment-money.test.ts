@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { customerHubFiles, isHiddenPortalCustomer, moneyColumnFor } from "../lib/portal-shipment-view";
+import { customerHubFiles, isHiddenPortalCustomer, moneyColumnFor, trackingLinkFor } from "../lib/portal-shipment-view";
 
 test("a customer login only ever reads the customer rate, a carrier login only the carrier pay", () => {
   assert.equal(moneyColumnFor({ kind: "customer" }), "sell");
@@ -41,3 +41,21 @@ test("hidden customers are recognised whatever the punctuation or suffix", () =>
   assert.equal(isHiddenPortalCustomer("Larkin Refractory"), false);
   assert.equal(isHiddenPortalCustomer(null), false);
 });
+
+test("Track load uses the load's MacroPoint link, and only a real https link", () => {
+  const mp = "https://MacroPoint-Lite.com/Gateway.aspx?Token=00000000-0000-0000-0000-000000000000"
+  // TAI's link in the tracking field.
+  assert.equal(new URL(trackingLinkFor(mp, "")!).hostname, "macropoint-lite.com")
+  // A carrier's own tracking page in the field is also a link.
+  assert.equal(trackingLinkFor("https://tms.example.com/track/abc", null), "https://tms.example.com/track/abc")
+  // "Updated ..." is the position timestamp, not a link: fall back to the note, newest link wins.
+  const notes = `Driver James.\nTracking link: ${mp.replace("0000-0000-0000-000000000000", "1111-1111-1111-111111111111")}\nlater: ${mp}.`
+  assert.equal(trackingLinkFor("Updated 12/6/2026, 8:08:00 AM", notes), new URL(mp).toString())
+  // Links in notes that are not MacroPoint (documents, internal pages) are never used.
+  assert.equal(trackingLinkFor("", "POD at https://files.example.com/pod.pdf"), null)
+  // No link, http, or a link with credentials: nothing.
+  assert.equal(trackingLinkFor("", ""), null)
+  assert.equal(trackingLinkFor("http://macropoint-lite.com/x", null), null)
+  assert.equal(trackingLinkFor("https://user:pw@macropoint-lite.com/x", null), null)
+  assert.equal(trackingLinkFor("", "see https://macropoint-lite.com.evil.example/x"), null)
+})

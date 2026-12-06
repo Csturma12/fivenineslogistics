@@ -3,7 +3,7 @@ import type { PortalShipment } from "./portal-shipments"
 // Fictional loads for the owner test view and the local preview. No real
 // customer, carrier, load number or rate appears here.
 const base = {
-  customer: null, location: null, locationUpdatedAt: null, tracking: null,
+  customer: null, location: null, locationUpdatedAt: null, tracking: null, trackingUrl: null,
   equipment: "Flatbed", weight: 42000, uploads: { pod: 0, invoice: 0 },
 }
 const file = (id: string, n: number, kind: "invoice" | "pod" | "bol", name: string) =>
