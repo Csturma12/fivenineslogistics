@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireBridgeToken } from "@/lib/portal-bridge-auth";
 import { failure, flushNotifications, result } from "@/lib/portal-service";
 import { PortalProblem } from "@/lib/portal-contract";
+import { createLoadsAdminClient } from "@/lib/supabase/loads-admin";
 import { publicOrigin } from "@/lib/public-origin";
 import { sendPortalEmail } from "@/lib/portal-mail";
 import { ContactProblem, parseCustomerInput, provisionCustomer } from "@/lib/portal-customer-contacts";
@@ -55,8 +56,18 @@ export async function POST(request: Request) {
     if (body?.action === "invite_customer") {
       // Same path as the agent desk's "add customer": the dashboard's signed-in
       // staff member chose the TAI customer; this creates the login and emails it.
+      // The dashboard names the customer by its TAI organization ID. The
+      // directory row is looked up here, so the login is tied to exactly one
+      // customer and the company name comes from our records, not the request.
+      const org = String(body.taiOrganizationId ?? "").trim();
+      if (!/^[1-9]\d{0,17}$/.test(org)) throw new PortalProblem("That customer has no TAI organization ID yet, so their loads cannot be matched.");
+      const { data: matches, error: lookupError } = await createLoadsAdminClient()
+        .from("customers").select("id,name").eq("tai_organization_id", org).limit(2);
+      if (lookupError) throw new Error(lookupError.message);
+      if (!matches?.length) throw new PortalProblem("That customer is not in the customer directory yet.", 404);
+      if (matches.length > 1) throw new PortalProblem("More than one customer has that TAI organization ID. Fix the duplicate first.", 409);
       let input;
-      try { input = parseCustomerInput(body); } catch (e) {
+      try { input = parseCustomerInput({ company: matches[0].name, accountId: String(matches[0].id), contacts: body.contacts }); } catch (e) {
         if (e instanceof ContactProblem) throw new PortalProblem(e.message);
         throw e;
       }
@@ -67,7 +78,7 @@ export async function POST(request: Request) {
         send: sendPortalEmail,
       });
       after(flushNotifications);
-      return Response.json({ ok: contacts.every((c) => c.status !== "failed" && c.invited), contacts }, noStore);
+      return Response.json({ ok: contacts.every((c) => c.status !== "failed" && c.invited), company: input.company, contacts }, noStore);
     }
     if (body?.action !== "retry_notifications") throw new PortalProblem("Unknown bridge action.");
     after(flushNotifications);
