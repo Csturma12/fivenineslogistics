@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Check, Loader2, Plus, Search, X } from
 import type { LoadDocumentKind, PortalShipment, ReferenceType } from "@/lib/portal-shipments";
 import { uploadDocument } from "@/lib/portal-upload-client";
 import { Empty, Panel } from "./workspace-ui";
+import { sampleShipments } from "@/lib/portal-sample-shipments";
 import { CustomerShipmentDialog, type ShipmentAction } from "./customer-shipment-actions";
 
 function LoadDocButton({
@@ -89,7 +90,34 @@ type Response = {
 };
 
 type Preset = "next7" | "last7" | "last30" | "last90" | "year" | "all" | "custom";
-type SortKey = "stage" | "loadNumber" | "customer" | "carrier" | "pickup" | "origin" | "destination" | "delivery" | "equipment" | "weight" | "po";
+type SortKey = "stage" | "loadNumber" | "customer" | "carrier" | "pickup" | "origin" | "destination" | "delivery" | "equipment" | "weight" | "po" | "amount";
+
+const money = (value: number | null) =>
+  value == null ? "—" : value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+const FILE_LABEL = { invoice: "Invoice", pod: "Signed POD", bol: "BOL" } as const;
+
+function FileLinks({ shipment, kinds }: { shipment: PortalShipment; kinds: (keyof typeof FILE_LABEL)[] }) {
+  const files = shipment.files.filter((f) => kinds.includes(f.kind));
+  if (!files.length) return <span className="text-slate-400">—</span>;
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {files.map((f) => (
+        <a
+          key={f.href}
+          href={f.href}
+          target="_blank"
+          rel="noreferrer"
+          title={f.name}
+          aria-label={`${FILE_LABEL[f.kind]} for load ${shipment.loadNumber}`}
+          className="whitespace-nowrap rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+        >
+          {FILE_LABEL[f.kind]}
+        </a>
+      ))}
+    </span>
+  );
+}
 
 const PRESETS: { value: Preset; label: string }[] = [
   { value: "next7", label: "Next 7 days" },
@@ -144,16 +172,21 @@ export function ShipmentBoard({
   role,
   staff,
   preview,
+  view = "loads",
 }: {
   role: "customer" | "carrier";
   staff: boolean;
   preview?: boolean;
+  /** "documents" lists only loads with an invoice or POD to download. */
+  view?: "loads" | "documents";
 }) {
+  // Test mode never calls the live API; it shows fictional loads instead.
+  const sample = preview ? sampleShipments(role) : null;
   const [preset, setPreset] = useState<Preset>("last90");
   const [from, setFrom] = useState(() => presetRange("last90").from);
   const [to, setTo] = useState(() => presetRange("last90").to);
   const [customer, setCustomer] = useState("");
-  const [refType, setRefType] = useState<ReferenceType>("po");
+  const [refType, setRefType] = useState<ReferenceType>(staff ? "po" : "any");
   const [ref, setRef] = useState("");
   const [applied, setApplied] = useState({ from, to, customer, refType, ref });
   const [stage, setStage] = useState<string | null>(null);
@@ -173,7 +206,7 @@ export function ShipmentBoard({
     { revalidateOnFocus: false, keepPreviousData: true },
   );
 
-  const shipments = data?.shipments ?? [];
+  const shipments = sample ?? data?.shipments ?? [];
   const showCustomer = data?.showCustomer ?? role === "customer";
   const counts = useMemo(() => {
     const c = new Map<string, number>();
@@ -190,8 +223,10 @@ export function ShipmentBoard({
   }));
   const selectedShipment = selection && shipments.find(s => s.id === selection.id);
 
+  const documentsView = view === "documents" && !carrierView;
   const rows = useMemo(() => {
-    const filtered = stage ? shipments.filter((s) => s.status === stage) : shipments;
+    const staged = stage ? shipments.filter((s) => s.status === stage) : shipments;
+    const filtered = documentsView ? staged.filter((s) => s.files.length > 0) : staged;
     const dir = sort.dir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => {
       const av = sort.key === "stage" ? a.status : a[sort.key];
@@ -202,7 +237,7 @@ export function ShipmentBoard({
       if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
       return String(av).localeCompare(String(bv), undefined, { numeric: true }) * dir;
     });
-  }, [shipments, stage, sort]);
+  }, [shipments, stage, sort, documentsView]);
 
   const apply = (next: Partial<typeof applied> = {}) =>
     setApplied({ from, to, customer, refType, ref, ...next });
@@ -222,10 +257,10 @@ export function ShipmentBoard({
     setFrom(range.from);
     setTo(range.to);
     setCustomer("");
-    setRefType("po");
+    setRefType(staff ? "po" : "any");
     setRef("");
     setStage(null);
-    setApplied({ ...range, customer: "", refType: "po", ref: "" });
+    setApplied({ ...range, customer: "", refType: staff ? "po" : "any", ref: "" });
   };
 
   const toggleSort = (key: SortKey) =>
@@ -236,27 +271,80 @@ export function ShipmentBoard({
     if (ok) void mutate();
   };
 
-  const columns: { key: SortKey; label: string; align?: "right" }[] = [
-    { key: "stage" as const, label: "Status" },
-    { key: "loadNumber", label: "Load #" },
-    ...(showCustomer ? [{ key: "customer" as const, label: "Customer" }] : []),
-    { key: "carrier", label: "Carrier" },
-    { key: "pickup", label: "Pickup" },
-    { key: "origin", label: "Origin" },
-    { key: "destination", label: "Destination" },
-    { key: "delivery", label: "Delivery" },
-    { key: "equipment", label: "Equipment" },
-    { key: "weight", label: "Weight", align: "right" },
-    { key: "po", label: "PO #" },
-  ];
+  const amountLabel = carrierView ? "Your pay" : "Cost";
+  // Customers and carriers get the short list they asked for: lane, dates,
+  // their own dollar figure, tracking and paperwork. Staff keep every column.
+  const columns: { key: SortKey; label: string; align?: "right" }[] = staff
+    ? [
+        { key: "stage" as const, label: "Status" },
+        { key: "loadNumber", label: "Load #" },
+        ...(showCustomer ? [{ key: "customer" as const, label: "Customer" }] : []),
+        { key: "carrier", label: "Carrier" },
+        { key: "pickup", label: "Pickup" },
+        { key: "origin", label: "Origin" },
+        { key: "destination", label: "Destination" },
+        { key: "delivery", label: "Delivery" },
+        { key: "equipment", label: "Equipment" },
+        { key: "weight", label: "Weight", align: "right" },
+        { key: "po", label: "PO #" },
+        { key: "amount", label: amountLabel, align: "right" },
+      ]
+    : documentsView
+      ? [
+          { key: "loadNumber", label: "Load #" },
+          { key: "po", label: "PO #" },
+          { key: "origin", label: "Lane" },
+          { key: "delivery", label: "Delivered" },
+        ]
+      : [
+          { key: "stage" as const, label: "Status" },
+          { key: "loadNumber", label: "Load #" },
+          ...(carrierView ? [] : [{ key: "po" as const, label: "PO #" }]),
+          { key: "origin", label: "Lane" },
+          { key: "pickup", label: "Pickup" },
+          { key: "delivery", label: "Delivery" },
+          { key: "amount", label: amountLabel, align: "right" },
+        ];
+  const cell = (s: PortalShipment, key: SortKey) => {
+    switch (key) {
+      case "stage":
+        return (
+          <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 ring-1 ring-inset ring-slate-300">
+            {s.status}
+          </span>
+        );
+      case "loadNumber":
+        return <span className="font-mono text-blue-700">{s.loadNumber}</span>;
+      case "customer":
+        return <span className="font-medium text-slate-900" title={s.customer || ""}>{s.customer || "—"}</span>;
+      case "carrier":
+        return s.carrier || <span className="italic text-slate-400">Not assigned</span>;
+      case "pickup":
+        return <span className="tabular-nums">{shortDate(s.pickup)}</span>;
+      case "delivery":
+        return <span className="tabular-nums">{shortDate(s.delivery)}</span>;
+      case "origin":
+        return staff ? s.origin : <span className="font-medium text-slate-900">{s.origin} → {s.destination}</span>;
+      case "destination":
+        return s.destination;
+      case "equipment":
+        return s.equipment || "—";
+      case "weight":
+        return <span className="tabular-nums">{s.weight ? `${s.weight.toLocaleString()} lb` : "—"}</span>;
+      case "po":
+        return <span className="font-mono">{s.po || "—"}</span>;
+      case "amount":
+        return <span className="font-medium tabular-nums text-slate-900">{money(s.amount)}</span>;
+    }
+  };
 
   return (
     <Panel
-      eyebrow={role === "carrier" ? "Your hauled freight" : "Your freight"}
-      title={role === "carrier" ? "My loads" : "Shipments"}
+      eyebrow={role === "carrier" ? "Your hauled freight" : documentsView ? "Invoices and signed PODs" : "Your freight"}
+      title={documentsView ? "Documents" : "My loads"}
     >
       <div className="flex flex-col gap-5">
-        <div role="group" aria-label="Filter by status" className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Filter by status" className={documentsView ? "hidden" : "flex flex-wrap items-center gap-2"}>
           <button
             type="button"
             aria-pressed={stage === null}
@@ -302,6 +390,7 @@ export function ShipmentBoard({
                   </option>
                 ))}
               </select>
+              {staff || preset === "custom" ? <>
               <span className="text-xs text-slate-500">from</span>
               <input
                 aria-label="Pickup from"
@@ -324,6 +413,7 @@ export function ShipmentBoard({
                   setPreset("custom");
                 }}
               />
+              </> : null}
             </div>
           </div>
 
@@ -353,10 +443,10 @@ export function ShipmentBoard({
 
           <div>
             <label htmlFor="sb-ref" className={label}>
-              Reference
+              {staff ? "Reference" : "Find a load"}
             </label>
             <div className="flex items-center gap-2">
-              <select
+              {staff ? <select
                 aria-label="Reference type"
                 className={field}
                 value={refType}
@@ -365,14 +455,14 @@ export function ShipmentBoard({
                 <option value="po">PO #</option>
                 <option value="load">Load #</option>
                 <option value="any">Any reference</option>
-              </select>
+              </select> : null}
               <input
                 id="sb-ref"
-                className={`${field} w-40`}
+                className={`${field} ${staff ? "w-40" : "w-52"}`}
                 value={ref}
                 maxLength={40}
                 onChange={(e) => setRef(e.target.value)}
-                placeholder="Enter number"
+                placeholder={staff ? "Enter number" : "PO or load number"}
               />
             </div>
           </div>
@@ -409,8 +499,11 @@ export function ShipmentBoard({
         ) : null}
 
         {preview ? (
-          <Empty>Test mode: live shipments load here for signed-in accounts.</Empty>
-        ) : error ? (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Sample loads only. Links and uploads do nothing in test mode.
+          </p>
+        ) : null}
+        {error ? (
           <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
             {error.message}
           </p>
@@ -419,7 +512,7 @@ export function ShipmentBoard({
         ) : (
           <div className="overflow-hidden rounded-lg border border-slate-200">
             <div className="max-h-[70vh] overflow-auto">
-              <table className="w-full min-w-[960px] border-collapse text-left text-[13px]">
+              <table className={`w-full ${staff ? "min-w-[960px]" : "min-w-[720px]"} border-collapse text-left text-[13px]`}>
                 <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600">
                   <tr>
                     {columns.map((c) => {
@@ -443,82 +536,97 @@ export function ShipmentBoard({
                         </th>
                       );
                     })}
-                    {carrierView ? null : (
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
-                        POD
-                      </th>
+                    {documentsView ? (
+                      <>
+                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">Invoice</th>
+                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">Signed POD</th>
+                        <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">BOL</th>
+                      </>
+                    ) : (
+                      <>
+                        {staff && !carrierView ? (
+                          <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">POD</th>
+                        ) : null}
+                        {!staff && <th scope="col" className="px-3 py-2.5 font-medium">Tracking</th>}
+                        {!staff && <th scope="col" className="px-3 py-2.5 font-medium">Documents</th>}
+                      </>
                     )}
-                    {!staff && <th scope="col" className="px-3 py-2.5">Load actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {rows.map((s) => {
                     return (
                       <tr key={s.id} className="hover:bg-blue-50/40">
-                        <td className="whitespace-nowrap px-3 py-2">
-                          <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 ring-1 ring-inset ring-slate-300">
-                            {s.status}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 font-mono text-blue-700">{s.loadNumber}</td>
-                        {showCustomer ? (
-                          <td className="max-w-52 truncate px-3 py-2 font-medium text-slate-900" title={s.customer || ""}>
-                            {s.customer || "—"}
+                        {columns.map((c) => (
+                          <td
+                            key={c.key}
+                            className={`max-w-64 truncate whitespace-nowrap px-3 py-2 ${c.align === "right" ? "text-right" : ""}`}
+                          >
+                            {cell(s, c.key)}
                           </td>
-                        ) : null}
-                        <td className="max-w-56 truncate px-3 py-2" title={s.carrier || ""}>
-                          {s.carrier || <span className="italic text-slate-400">Not assigned</span>}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 tabular-nums">{shortDate(s.pickup)}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{s.origin}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{s.destination}</td>
-                        <td className="whitespace-nowrap px-3 py-2 tabular-nums">{shortDate(s.delivery)}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{s.equipment || "—"}</td>
-                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                          {s.weight ? `${s.weight.toLocaleString()} lb` : "—"}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 font-mono">{s.po || "—"}</td>
-                        {carrierView ? null : (
-                          <td className="whitespace-nowrap px-3 py-2">
-                            {s.podOnFile ? (
-                              <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                                <Check className="size-3" aria-hidden="true" />
-                                POD on file
-                              </span>
-                            ) : s.stage === "delivered" ? (
-                              <span className="inline-block rounded bg-amber-50 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide text-amber-800 ring-1 ring-inset ring-amber-300">
-                                POD pending
-                              </span>
-                            ) : (
-                              <span className="text-slate-400">—</span>
+                        ))}
+                        {documentsView ? (
+                          <>
+                            <td className="px-3 py-2"><FileLinks shipment={s} kinds={["invoice"]} /></td>
+                            <td className="px-3 py-2"><FileLinks shipment={s} kinds={["pod"]} /></td>
+                            <td className="px-3 py-2"><FileLinks shipment={s} kinds={["bol"]} /></td>
+                          </>
+                        ) : (
+                          <>
+                            {staff && !carrierView ? (
+                              <td className="whitespace-nowrap px-3 py-2">
+                                {s.podOnFile ? (
+                                  <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                                    <Check className="size-3" aria-hidden="true" />
+                                    POD on file
+                                  </span>
+                                ) : s.stage === "delivered" ? (
+                                  <span className="inline-block rounded bg-amber-50 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide text-amber-800 ring-1 ring-inset ring-amber-300">
+                                    POD pending
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </td>
+                            ) : null}
+                            {!staff && (
+                              <td className="px-3 py-2">
+                                <a
+                                  href={`/portal/${carrierView ? "carrier" : "customer"}/track/${s.id}`}
+                                  aria-label={"Track load " + s.loadNumber}
+                                  className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50"
+                                >
+                                  Track load
+                                </a>
+                              </td>
                             )}
-                          </td>
+                            {carrierView && !staff && (
+                              <td className="px-3 py-2">
+                                <div className="flex items-center gap-2 whitespace-nowrap">
+                                  {(["pod", "invoice"] as const).map((kind) => (
+                                    <LoadDocButton key={kind} kind={kind} loadNumber={s.loadNumber}
+                                      count={s.uploads[kind]} disabled={s.loadNumber === "—"} onDone={docsDone} />
+                                  ))}
+                                </div>
+                              </td>
+                            )}
+                            {!carrierView && !staff && (
+                              <td className="px-3 py-2">
+                                <div className="flex items-center gap-1.5">
+                                  <FileLinks shipment={s} kinds={["invoice", "pod"]} />
+                                  <button
+                                    type="button"
+                                    aria-label={"Documents for load " + s.loadNumber}
+                                    onClick={() => setSelection({ id: s.id, action: "Documents" })}
+                                    className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50"
+                                  >
+                                    {s.files.length ? "More" : "Documents"}
+                                  </button>
+                                </div>
+                              </td>
+                            )}
+                          </>
                         )}
-                        {carrierView && !staff && <td className="px-3 py-2">
-                          <div className="flex items-center gap-2 whitespace-nowrap">
-                            <a href={`/portal/carrier/track/${s.id}`} aria-label={"Track load " + s.loadNumber}
-                              className="rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
-                              Track load
-                            </a>
-                            {(["pod", "invoice"] as const).map(kind => (
-                              <LoadDocButton key={kind} kind={kind} loadNumber={s.loadNumber}
-                                count={s.uploads[kind]} disabled={s.loadNumber === "—"} onDone={docsDone} />
-                            ))}
-                          </div>
-                        </td>}
-                        {!carrierView && !staff && <td className="px-3 py-2">
-                          <div className="flex gap-2">
-                            <a href={`/portal/customer/track/${s.id}`} aria-label={"Track load " + s.loadNumber}
-                              className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
-                              Track load
-                            </a>
-                            {(["Documents", "View invoice"] as const).map(action =>
-                            <button type="button" key={action} aria-label={action + " for load " + s.loadNumber}
-                              onClick={() => setSelection({ id: s.id, action })}
-                              className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
-                              {action}
-                            </button>)}</div>
-                        </td>}
                       </tr>
                     );
                   })}
@@ -526,12 +634,17 @@ export function ShipmentBoard({
               </table>
               {!rows.length ? (
                 <p className="p-8 text-center text-sm text-slate-500">
-                  {isLoading ? "Loading shipments…" : "No shipments match these filters."}
+                  {isLoading
+                    ? "Loading…"
+                    : documentsView
+                      ? "No invoices or signed PODs for these dates yet. They appear here as soon as they are filed on a load."
+                      : "No loads match these filters."}
                 </p>
               ) : null}
             </div>
             <p className="border-t border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500" aria-live="polite">
-              {isLoading && rows.length ? "Updating… " : ""}Showing {rows.length} of {shipments.length}
+              {isLoading && rows.length ? "Updating… " : ""}
+              {documentsView ? `${rows.length} load${rows.length === 1 ? "" : "s"} with documents` : `Showing ${rows.length} of ${shipments.length}`}
               {shipments.length >= 1000 ? " (first 1,000 — narrow the date range)" : ""}
             </p>
           </div>

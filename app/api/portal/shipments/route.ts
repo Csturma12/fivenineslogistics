@@ -33,8 +33,8 @@ export async function GET(request: Request) {
     if (staff) {
       scope =
         role === "carrier"
-          ? { kind: "all" }
-          : { kind: "all", customer: params.get("customer")?.slice(0, 120) || undefined };
+          ? { kind: "all", role: "carrier" }
+          : { kind: "all", role: "customer", customer: params.get("customer")?.slice(0, 120) || undefined };
     } else if (profile?.status !== "approved") {
       notice = "Your shipments appear here once dispatch approves your account.";
     } else if (role === "carrier" && profile) {

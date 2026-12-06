@@ -18,8 +18,6 @@ import {
   secondary,
   Empty,
   DocumentList,
-  lane,
-  LoadFacts,
   Panel,
 } from "./workspace-ui";
 
@@ -164,13 +162,7 @@ export function PortalWorkspace({
     : readOnly ? ["Read-only view"]
     : viewRole === "carrier"
       ? ["Load board", "My loads", "Setup & profile"]
-      : [
-          "Your load board",
-          "Enter a load",
-          "My documents",
-          "Company documents",
-          "Company profile",
-        ];
+      : ["My loads", "Documents", "Enter a load", "Company profile"];
   const selected = tabs.includes(tab)
     ? tab
     : !desk && approved && !readOnly && data?.linkedCarrier && viewRole === "carrier"
@@ -329,7 +321,7 @@ export function PortalWorkspace({
                 className="px-3 py-3 text-sm text-blue-700"
                 onClick={() => void refresh().catch((e) => setError(e.message))}
               >
-                Refresh ���
+                Refresh ↻
               </button>
             </div>
             {desk && selected === "Customers & logins" ? (
@@ -366,112 +358,8 @@ export function PortalWorkspace({
                 onPickupFromChange={setPickupFrom}
               />
             ) : selected === "Enter a load" ? (
-              <LoadRequestForm act={send} busy={busy} />
-            ) : selected === "My documents" ? (
-              <Panel eyebrow="Your account" title="My documents">
-                <p className="mb-5 text-sm leading-6 text-slate-600">
-                  Upload shipping paperwork to your account — bills of lading,
-                  purchase orders, packing lists. Private files · PDF, JPG or
-                  PNG · up to 15 MB each. Documents stay saved to your account.
-                </p>
-                <UploadForm upload={send} busy={busy} customer />
-                <div className="mt-6">
-                  <DocumentList docs={data.documents} readOnlySamples={!!previewData} />
-                </div>
-              </Panel>
-            ) : selected === "Company documents" ? (
-              <Panel eyebrow="Your resource center" title="Company documents">
-                <p className="mb-5 text-sm text-slate-600">
-                  Download our current company documents securely. If a document
-                  is missing, contact your coordinator.
-                </p>
-                <DocumentList docs={data.companyDocuments} company readOnlySamples={!!previewData} />
-              </Panel>
-            ) : (
               <div className="space-y-6">
-                <div className="rounded-xl bg-[#14365b] p-7 text-white">
-                  <h2 className="text-2xl font-semibold">
-                    Your next project starts here.
-                  </h2>
-                  <p className="my-4 max-w-xl text-sm leading-6 text-blue-100">
-                    Tell us the lane, load and delivery window. Our team will
-                    coordinate the next steps with you.
-                  </p>
-                  <button
-                    className="rounded-md bg-white px-4 py-2.5 text-sm font-semibold text-[#14365b]"
-                    onClick={() => setTab("Enter a load")}
-                  >
-                    Enter a load →
-                  </button>
-                </div>
-                <ShipmentBoard role="customer" staff={staff} preview={!!previewData} />
-                <Panel title="Your load board">
-                  <p className="mb-6 text-sm leading-6 text-slate-600">
-                    Only shipments linked to your verified customer account are
-                    shown. Tracking is the latest location reported by your
-                    coordinator or TAI feed, not a live GPS map.
-                  </p>
-                  {data.loads.length ? (
-                    <div className="space-y-4">
-                      {data.loads.map((load) => (
-                        <article
-                          key={load.id}
-                          className="rounded-lg border p-5"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              {load.external_id ? (
-                                <p className="font-mono text-[11px] uppercase tracking-[.2em] text-blue-600">
-                                  Ref {load.external_id}
-                                </p>
-                              ) : null}
-                              <h3 className="font-semibold">{lane(load)}</h3>
-                            </div>
-                            <Badge value={load.status} />
-                          </div>
-                          <LoadFacts load={load} />
-                          <p className="my-4 rounded-lg bg-slate-50 p-3 text-sm">
-                            {load.tracking_location
-                              ? `Last reported: ${load.tracking_location}${load.tracking_at ? ` · ${new Date(load.tracking_at).toLocaleString()}` : ""}`
-                              : "No tracking update available yet. Contact your coordinator."}
-                          </p>
-                          <div className="flex flex-wrap gap-3">
-                            {(["pod", "invoice"] as const).map((kind) => (
-                              <button
-                                key={kind}
-                                className={secondary}
-                                disabled={
-                                  busy ||
-                                  data.requests.some(
-                                    (r) =>
-                                      r.kind === kind &&
-                                      r.load_id === load.id &&
-                                      r.status !== "completed",
-                                  )
-                                }
-                                onClick={() =>
-                                  void send({
-                                    action: "customer_request",
-                                    kind,
-                                    loadId: load.id,
-                                  })
-                                }
-                              >
-                                Request {kind === "pod" ? "POD" : "invoice"}
-                              </button>
-                            ))}
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <Empty>
-                      {approved
-                        ? "No shipments have been synced to your account yet."
-                        : "Your shipments will appear after dispatch verifies and links your company account. You can enter a load request now."}
-                    </Empty>
-                  )}
-                </Panel>
+                <LoadRequestForm act={send} busy={busy} />
                 <Panel title="Your requests">
                   {data.requests.length ? (
                     <ul className="divide-y">
@@ -494,6 +382,29 @@ export function PortalWorkspace({
                   )}
                 </Panel>
               </div>
+            ) : selected === "Documents" ? (
+              <div className="space-y-6">
+                <ShipmentBoard role="customer" staff={staff} preview={!!previewData} view="documents" />
+                <Panel eyebrow="Your resource center" title="Company documents">
+                  <p className="mb-5 text-sm text-slate-600">
+                    Our current company documents. If one is missing, contact
+                    your coordinator.
+                  </p>
+                  <DocumentList docs={data.companyDocuments} company readOnlySamples={!!previewData} />
+                </Panel>
+                <Panel eyebrow="Your account" title="Send us a document">
+                  <p className="mb-5 text-sm leading-6 text-slate-600">
+                    Bills of lading, purchase orders, packing lists. Private
+                    files · PDF, JPG or PNG · up to 15 MB each.
+                  </p>
+                  <UploadForm upload={send} busy={busy} customer />
+                  <div className="mt-6">
+                    <DocumentList docs={data.documents} readOnlySamples={!!previewData} />
+                  </div>
+                </Panel>
+              </div>
+            ) : (
+              <ShipmentBoard role="customer" staff={staff} preview={!!previewData} />
             )}
           </>
         ) : null}

@@ -3,10 +3,16 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireBridgeToken } from "@/lib/portal-bridge-auth";
 import { failure, flushNotifications, result } from "@/lib/portal-service";
 import { PortalProblem } from "@/lib/portal-contract";
+import { publicOrigin } from "@/lib/public-origin";
+import { sendPortalEmail } from "@/lib/portal-mail";
+import { ContactProblem, parseCustomerInput, provisionCustomer } from "@/lib/portal-customer-contacts";
+import { isHiddenPortalCustomer } from "@/lib/portal-shipment-view";
 
 export const dynamic = "force-dynamic";
 // Agent Desk server only; never accepted as carrier authentication. No documents,
-// bank/tax data, or browser credentials cross this connection.
+// bank/tax data, or browser credentials cross this connection. It can create a
+// customer login (the same action staff have at /agent-desk), so the token must
+// stay server-side on both ends.
 export async function GET(request: Request) {
   try {
     requireBridgeToken(request, process.env.TMS_INGEST_TOKEN);
@@ -30,11 +36,41 @@ export async function POST(request: Request) {
   try {
     requireBridgeToken(request, process.env.TMS_INGEST_TOKEN);
     const raw = await request.text();
-    if (raw.length > 1000) throw new PortalProblem("Request too large.", 413);
+    if (raw.length > 8000) throw new PortalProblem("Request too large.", 413);
     let body;
     try { body = JSON.parse(raw); } catch { throw new PortalProblem("Invalid JSON."); }
+    const noStore = { headers: { "Cache-Control": "private, no-store" } };
+    if (body?.action === "customer_logins") {
+      // Who already has a customer login, for the dashboard's "send a login" screen.
+      const db = createAdminClient();
+      const rows = result(await db.from("fn_profiles")
+        .select("email,company,customer_account_id,status,details,updated_at")
+        .eq("role", "customer").order("company").limit(1000)) as
+        { email: string; company: string; customer_account_id: string | null; status: string; details: Record<string, unknown> | null; updated_at: string }[] | null;
+      return Response.json({ logins: (rows ?? []).map((r) => ({
+        email: r.email, company: r.company, accountId: r.customer_account_id || "", status: r.status,
+        name: String(r.details?.contact || ""), updatedAt: r.updated_at,
+      })) }, noStore);
+    }
+    if (body?.action === "invite_customer") {
+      // Same path as the agent desk's "add customer": the dashboard's signed-in
+      // staff member chose the TAI customer; this creates the login and emails it.
+      let input;
+      try { input = parseCustomerInput(body); } catch (e) {
+        if (e instanceof ContactProblem) throw new PortalProblem(e.message);
+        throw e;
+      }
+      if (input.contacts.length > 5) throw new PortalProblem("Send up to 5 logins at a time.");
+      if (isHiddenPortalCustomer(input.company)) throw new PortalProblem("That customer is hidden and cannot be given a portal login.");
+      const contacts = await provisionCustomer(createAdminClient(), input, {
+        origin: publicOrigin({ headers: request.headers, nextUrl: new URL(request.url) }),
+        send: sendPortalEmail,
+      });
+      after(flushNotifications);
+      return Response.json({ ok: contacts.every((c) => c.status !== "failed" && c.invited), contacts }, noStore);
+    }
     if (body?.action !== "retry_notifications") throw new PortalProblem("Unknown bridge action.");
     after(flushNotifications);
-    return Response.json({ queued: true }, { headers: { "Cache-Control": "private, no-store" } });
+    return Response.json({ queued: true }, noStore);
   } catch (error) { return failure(error); }
 }

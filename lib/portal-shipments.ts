@@ -2,6 +2,9 @@ import type { User } from "@supabase/supabase-js"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { createLoadsAdminClient } from "@/lib/supabase/loads-admin"
 import { PortalProblem, type Profile } from "./portal-contract"
+import { customerHubFiles, HIDDEN_CUSTOMER_PATTERNS, isHiddenPortalCustomer, moneyColumnFor, type MoneyColumn, type PortalFile } from "./portal-shipment-view"
+
+export type { MoneyColumn, PortalFile }
 
 export type ShipmentStage = "uncovered" | "covered" | "in_transit" | "delivered" | "cancelled"
 export type ReferenceType = "any" | "po" | "load"
@@ -26,12 +29,19 @@ export type PortalShipment = {
   /** A POD exists in TAI or was uploaded by the carrier through the portal. */
   podOnFile: boolean
   uploads: { pod: number; invoice: number }
+  /**
+   * The one dollar figure this viewer is party to: a customer's own rate, or a
+   * carrier's own pay. Never both, and null when the desk has not entered it.
+   */
+  amount: number | null
+  /** Customer-facing TAI paperwork for the documents hub. Empty for carriers. */
+  files: PortalFile[]
 }
 
 export type LoadDocumentKind = "pod" | "invoice"
 
 export type ShipmentScope =
-  | { kind: "all"; customer?: string }
+  | { kind: "all"; customer?: string; role?: "customer" | "carrier" }
   | { kind: "customer"; organizationId: string }
   | { kind: "carrier"; carriers: string[] }
 
@@ -61,9 +71,12 @@ type Row = {
   equipment_type: string | null
   customer_po: string | null
   pod_document_count: number | string | null
+  sell?: number | string | null
+  buy?: number | string | null
+  tai_attachments?: unknown
 }
 
-// Never select buy/sell/margin — this feeds customer- and carrier-facing views.
+// The only dollar column ever added to this list is the one moneyColumnFor allows for the scope.
 const BASE_COLUMNS =
   "id, shipment_id, status, carrier_name, current_location, ship_date, delivery_date, from_city, from_state, to_city, to_state, total_weight, equipment_type, customer_po, pod_document_count"
 
@@ -94,8 +107,9 @@ function stageOf(row: Row): ShipmentStage {
 const place = (city: string | null, state: string | null) =>
   [city, state].filter(Boolean).join(", ") || "—"
 
-function toShipment(row: Row, includeCustomer: boolean): PortalShipment {
+function toShipment(row: Row, includeCustomer: boolean, money: MoneyColumn, withFiles: boolean): PortalShipment {
   const weight = Number(row.total_weight)
+  const amount = Number(row[money])
   return {
     id: String(row.id),
     loadNumber: row.shipment_id == null ? "—" : String(row.shipment_id),
@@ -115,6 +129,8 @@ function toShipment(row: Row, includeCustomer: boolean): PortalShipment {
     po: row.customer_po || null,
     podOnFile: Number(row.pod_document_count) > 0,
     uploads: { pod: 0, invoice: 0 },
+    amount: Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : null,
+    files: withFiles ? customerHubFiles(String(row.id), row.tai_attachments) : [],
   }
 }
 
@@ -158,13 +174,23 @@ export async function carrierOwnsLoad(carriers: string[], loadNumber: string) {
 
 export async function queryShipments(scope: ShipmentScope, query: ShipmentQuery) {
   const includeCustomer = scope.kind !== "carrier"
-  const columns = includeCustomer ? `${BASE_COLUMNS}, customer_name, tracking, location_updated_at` : BASE_COLUMNS
+  const money = moneyColumnFor(scope)
+  // Download links are only issued to the customer who owns the load.
+  const withFiles = scope.kind === "customer"
+  const columns = [
+    BASE_COLUMNS,
+    money,
+    ...(includeCustomer ? ["customer_name", "tracking", "location_updated_at"] : []),
+    ...(withFiles ? ["tai_attachments"] : []),
+  ].join(", ")
   let q = createLoadsAdminClient()
     .from("shipments")
     .select(columns)
     .order("ship_date", { ascending: false })
     .limit(1000)
 
+  // Hidden customers stay out of every view, staff included.
+  for (const pattern of HIDDEN_CUSTOMER_PATTERNS) q = q.not("customer_name", "ilike", pattern)
   if (scope.kind === "customer") q = q.eq("customer_tai_organization_id", scope.organizationId)
   if (scope.kind === "all" && scope.customer) q = q.eq("customer_name", scope.customer)
   if (scope.kind === "carrier") q = q.in("carrier_name", scope.carriers)
@@ -183,7 +209,7 @@ export async function queryShipments(scope: ShipmentScope, query: ShipmentQuery)
 
   const { data, error } = await q
   if (error) throw new Error(error.message)
-  return ((data ?? []) as unknown as Row[]).map((row) => toShipment(row, includeCustomer))
+  return ((data ?? []) as unknown as Row[]).map((row) => toShipment(row, includeCustomer, money, withFiles))
 }
 
 export async function listCustomerNames() {
@@ -194,7 +220,7 @@ export async function listCustomerNames() {
     .limit(1000)
   if (error) throw new Error(error.message)
   return [
-    ...new Set((data ?? []).map((c: { name: string | null }) => c.name?.trim()).filter(Boolean)),
+    ...new Set((data ?? []).map((c: { name: string | null }) => c.name?.trim()).filter((name) => name && !isHiddenPortalCustomer(name))),
   ] as string[]
 }
 

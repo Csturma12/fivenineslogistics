@@ -71,7 +71,8 @@ test("customer samples render the same tracking text across server and browser t
     const browserMarkup = renderToStaticMarkup(createElement(PortalWorkspace, {
       previewData: samplePortalWorkspace("customer"),
     }));
-    assert.match(serverMarkup, /Last reported: Huntsville, TX/);
+    assert.match(serverMarkup, /Baton Rouge, LA → Houston, TX/);
+    assert.match(serverMarkup, /Dec 2/);
     assert.equal(serverMarkup, browserMarkup);
   } finally {
     if (originalTimezone === undefined) delete process.env.TZ;
