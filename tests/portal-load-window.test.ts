@@ -43,7 +43,7 @@ test("paging fails instead of silently returning a partial board", async () => {
   );
 });
 
-test("carrier board exposes pickup date, exact equipment types and a bid form", () => {
+test("carrier board exposes pickup date, exact equipment types and the bid action", () => {
   const html = renderToStaticMarkup(createElement(CarrierBoard, {
     data: samplePortalWorkspace("carrier"),
     act: async () => true,
@@ -54,5 +54,5 @@ test("carrier board exposes pickup date, exact equipment types and a bid form", 
   assert.match(html, /2099-01-04 through 2099-01-17/);
   assert.match(html, /Flatbed · 48 ft/);
   assert.match(html, /Dry van · 53 ft/);
-  assert.match(html, /Submit bid/);
+  assert.match(html, />Bid<\/button>/);
 });

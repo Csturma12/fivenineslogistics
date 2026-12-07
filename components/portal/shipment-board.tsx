@@ -1,4 +1,5 @@
 "use client";
+import { centralToday } from "@/lib/portal-contract";
 import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Loader2, Plus, Search, X } from "lucide-react";
@@ -106,9 +107,9 @@ const field =
 const label = "mb-1 block font-mono text-[10px] uppercase tracking-[.16em] text-slate-500";
 
 function isoOffset(days: number) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const date = new Date(centralToday() + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 function presetRange(preset: Preset): { from: string; to: string } {
