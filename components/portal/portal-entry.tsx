@@ -2,6 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { PortalFreightVisit, PortalLanePlan } from "./portal-lane-plan";
+import { EmptyTrucks } from "./empty-trucks";
+import { FreightStateBalance } from "./freight-state-balance";
+import { PickupLaneBoard } from "./lane-board";
 import { FiveNinesMark } from "@/components/five-nines-mark";
 import { FiveNinesFlatbedMark } from "@/components/five-nines-flatbed-mark";
 import { portalIdentity, profileFor } from "@/lib/portal-service";
@@ -107,6 +111,16 @@ export async function PortalEntry({ role }: { role: PortalRole }) {
           </div>
         </section>
       )}
+      <section aria-label="Five Nines freight activity" className="mx-auto max-w-[100rem] px-4 pb-10 sm:px-6 sm:pb-14">
+        <PortalFreightVisit key={role}>
+          <PortalLanePlan allowCustomDates={role === "customer"} />
+          <div className="mx-auto max-w-6xl">
+            <EmptyTrucks />
+            <FreightStateBalance />
+            <PickupLaneBoard />
+          </div>
+        </PortalFreightVisit>
+      </section>
       <SiteFooter />
     </main>
   );

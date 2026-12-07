@@ -2,10 +2,10 @@ import { PortalProblem } from "@/lib/portal-contract";
 import { failure, portalIdentity, profileFor } from "@/lib/portal-service";
 import {
   attachLoadDocuments,
-  carrierNamesForEmail,
+  assignedCarrierNames,
   listCustomerNames,
   queryShipments,
-  resolveCustomerName,
+  resolveCustomerOrganization,
   type ReferenceType,
   type ShipmentScope,
 } from "@/lib/portal-shipments";
@@ -37,14 +37,14 @@ export async function GET(request: Request) {
           : { kind: "all", customer: params.get("customer")?.slice(0, 120) || undefined };
     } else if (profile?.status !== "approved") {
       notice = "Your shipments appear here once dispatch approves your account.";
-    } else if (role === "customer") {
-      const name = await resolveCustomerName(String(profile.customer_account_id || ""));
-      if (name) scope = { kind: "customer", customer: name };
-      else notice = "Your account is not linked to a TAI customer yet. Contact your coordinator.";
-    } else if (role === "carrier") {
-      const carriers = await carrierNamesForEmail(user.email || "");
+    } else if (role === "carrier" && profile) {
+      const carriers = await assignedCarrierNames(user, profile);
       if (carriers.length) scope = { kind: "carrier", carriers };
-      else notice = "No carrier record matches your login email yet. Contact dispatch.";
+      else notice = "Contact dispatch to link your login to your assigned loads.";
+    } else if (role === "customer") {
+      const organizationId = await resolveCustomerOrganization(String(profile.customer_account_id || ""));
+      if (organizationId) scope = { kind: "customer", organizationId };
+      else notice = "Your account is not linked to a TAI customer yet. Contact your coordinator.";
     }
 
     const refType = REF_TYPES.includes(params.get("refType") as ReferenceType)

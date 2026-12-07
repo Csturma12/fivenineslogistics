@@ -30,12 +30,12 @@ type RequestCapacityContextValue = {
   openPanel: () => void
   /** Opens the drawer on a specific tab, e.g. the line-down emergency form. */
   openTab: (tab: Tab) => void
-  /** Opens the single-move form with editable origin and destination prefilled. */
+  /** Opens the single-move form with editable lane details. */
   openLane: (lane: LanePrefill) => void
   closePanel: () => void
 }
 
-export type LanePrefill = { origin: string; destination: string }
+export type LanePrefill = { origin: string; destination: string; pickupDate?: string }
 
 const RequestCapacityContext = createContext<RequestCapacityContextValue | null>(null)
 
@@ -51,11 +51,13 @@ export function RequestCapacityProvider({ children }: { children: ReactNode }) {
   const [prefill, setPrefill] = useState<LanePrefill | null>(null)
   const [prefillKey, setPrefillKey] = useState(0)
   const openTab = useCallback((tab: Tab) => {
-    setPrefill(null)
-    setPrefillKey((k) => k + 1)
+    if (prefill) {
+      setPrefill(null)
+      setPrefillKey((k) => k + 1)
+    }
     setInitialTab(tab)
     setOpen(true)
-  }, [])
+  }, [prefill])
   const openLane = useCallback((lane: LanePrefill) => {
     setPrefill(lane)
     setPrefillKey((k) => k + 1)
@@ -169,6 +171,11 @@ export function RequestCapacityDrawer({
     event.preventDefault()
     const form = event.currentTarget
     const formData = new FormData(form)
+    const readyTime = formData.get("ready_time")
+    if (readyTime) {
+      formData.set("pickup", `${formData.get("pickup")} ${readyTime}`)
+      formData.delete("ready_time")
+    }
     const reference = newLoadReference()
     formData.set("reference", reference)
     setError(null)
@@ -344,9 +351,23 @@ export function RequestCapacityDrawer({
                           theme={cityInputTheme}
                         />
                       </Field>
-                      <Field label="Pickup Date & Ready Time *" htmlFor="q-pickup">
-                        <input id="q-pickup" name="pickup" required placeholder="e.g., Tomorrow 08:00 AM" className={inputClass} />
+                      <Field label={prefill?.pickupDate ? "Pickup Date *" : "Pickup Date & Ready Time *"} htmlFor="q-pickup">
+                        <input
+                          key={`pickup-${prefillKey}`}
+                          id="q-pickup"
+                          name="pickup"
+                          type={prefill?.pickupDate ? "date" : "text"}
+                          defaultValue={prefill?.pickupDate ?? ""}
+                          required
+                          placeholder="e.g., Tomorrow 08:00 AM"
+                          className={inputClass}
+                        />
                       </Field>
+                      {prefill?.pickupDate && (
+                        <Field label="Ready Time at Pickup *" htmlFor="q-ready-time">
+                          <input key={`ready-${prefillKey}`} id="q-ready-time" name="ready_time" type="time" required className={inputClass} />
+                        </Field>
+                      )}
                       <Field label="Delivery Window Constraint *" htmlFor="q-constraint">
                         <select id="q-constraint" name="constraint" required className={inputClass}>
                           {constraints.map(([value, label]) => (

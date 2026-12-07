@@ -11,7 +11,7 @@ const AUTH_DESTINATIONS = new Set([
 
 /** Auth links may choose an app destination, never an arbitrary redirect URL. */
 export function authRedirectPath(next: string | null | undefined): string {
-  return next && AUTH_DESTINATIONS.has(next) ? next : "/portal/home";
+  return next && (AUTH_DESTINATIONS.has(next) || /^\/portal\/(?:customer|carrier)\/track\/\d{1,18}$/.test(next)) ? next : "/portal/home";
 }
 
 /** Receives only the identity verified by the shared server auth policy. */

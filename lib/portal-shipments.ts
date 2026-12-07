@@ -1,5 +1,7 @@
+import type { User } from "@supabase/supabase-js"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { createLoadsAdminClient } from "@/lib/supabase/loads-admin"
+import { PortalProblem, type Profile } from "./portal-contract"
 
 export type ShipmentStage = "uncovered" | "covered" | "in_transit" | "delivered" | "cancelled"
 export type ReferenceType = "any" | "po" | "load"
@@ -8,9 +10,12 @@ export type PortalShipment = {
   id: string
   loadNumber: string
   stage: ShipmentStage
+  status: string
   customer: string | null
   carrier: string | null
   location: string | null
+  locationUpdatedAt: string | null
+  tracking: string | null
   pickup: string | null
   delivery: string | null
   origin: string
@@ -27,7 +32,7 @@ export type LoadDocumentKind = "pod" | "invoice"
 
 export type ShipmentScope =
   | { kind: "all"; customer?: string }
-  | { kind: "customer"; customer: string }
+  | { kind: "customer"; organizationId: string }
   | { kind: "carrier"; carriers: string[] }
 
 export type ShipmentQuery = {
@@ -44,6 +49,8 @@ type Row = {
   customer_name?: string | null
   carrier_name: string | null
   current_location: string | null
+  location_updated_at?: string | null
+  tracking?: string | null
   ship_date: string | null
   delivery_date: string | null
   from_city: string | null
@@ -93,9 +100,12 @@ function toShipment(row: Row, includeCustomer: boolean): PortalShipment {
     id: String(row.id),
     loadNumber: row.shipment_id == null ? "—" : String(row.shipment_id),
     stage: stageOf(row),
+    status: row.status?.trim() || "Unknown",
     customer: includeCustomer ? row.customer_name || null : null,
     carrier: row.carrier_name || null,
     location: row.current_location || null,
+    locationUpdatedAt: row.location_updated_at || null,
+    tracking: row.tracking || null,
     pickup: isIsoDate(row.ship_date?.slice(0, 10)) ? row.ship_date!.slice(0, 10) : null,
     delivery: isIsoDate(row.delivery_date?.slice(0, 10)) ? row.delivery_date!.slice(0, 10) : null,
     origin: place(row.from_city, row.from_state),
@@ -135,9 +145,7 @@ export async function attachLoadDocuments(shipments: PortalShipment[]) {
   return shipments
 }
 
-/** True only when the load is assigned to a carrier record matching this login email. */
-export async function carrierOwnsLoad(email: string, loadNumber: string) {
-  const carriers = await carrierNamesForEmail(email)
+export async function carrierOwnsLoad(carriers: string[], loadNumber: string) {
   if (!carriers.length) return false
   const { count, error } = await createLoadsAdminClient()
     .from("shipments")
@@ -150,14 +158,14 @@ export async function carrierOwnsLoad(email: string, loadNumber: string) {
 
 export async function queryShipments(scope: ShipmentScope, query: ShipmentQuery) {
   const includeCustomer = scope.kind !== "carrier"
-  const columns = includeCustomer ? `${BASE_COLUMNS}, customer_name` : BASE_COLUMNS
+  const columns = includeCustomer ? `${BASE_COLUMNS}, customer_name, tracking, location_updated_at` : BASE_COLUMNS
   let q = createLoadsAdminClient()
     .from("shipments")
     .select(columns)
     .order("ship_date", { ascending: false })
     .limit(1000)
 
-  if (scope.kind === "customer") q = q.eq("customer_name", scope.customer)
+  if (scope.kind === "customer") q = q.eq("customer_tai_organization_id", scope.organizationId)
   if (scope.kind === "all" && scope.customer) q = q.eq("customer_name", scope.customer)
   if (scope.kind === "carrier") q = q.in("carrier_name", scope.carriers)
   if (isIsoDate(query.from)) q = q.gte("ship_date", query.from)
@@ -191,31 +199,58 @@ export async function listCustomerNames() {
 }
 
 /**
- * A customer's verified TAI account ID resolves to a `customers.id` when numeric,
- * otherwise it is treated as the exact customer name TAI writes on shipments.
+ * Resolve both numeric directory IDs and legacy names to the TAI organization
+ * that owns the shipment. A missing or ambiguous mapping grants no access.
  */
-export async function resolveCustomerName(accountId: string) {
+export async function resolveCustomerOrganization(accountId: string) {
   const id = accountId.trim()
   if (!id) return null
-  if (!/^\d+$/.test(id)) return id
-  const { data, error } = await createLoadsAdminClient()
-    .from("customers")
-    .select("name")
-    .eq("id", Number(id))
-    .maybeSingle()
+  const query = createLoadsAdminClient().from("customers").select("tai_organization_id")
+  const { data, error } = await (/^\d+$/.test(id) ? query.eq("id", id) : query.eq("name", id)).maybeSingle()
   if (error) throw new Error(error.message)
-  return (data as { name: string | null } | null)?.name?.trim() || null
+  return data?.tai_organization_id ? String(data.tai_organization_id) : null
 }
 
-export async function carrierNamesForEmail(email: string) {
-  const normalized = email.trim().toLowerCase()
-  if (!normalized) return []
-  const { data, error } = await createLoadsAdminClient()
-    .from("carriers")
-    .select("name")
-    .ilike("email", normalized)
+export async function customerShipment(profile: Profile, id: string) {
+  if (profile.role !== "customer" || profile.status !== "approved" || !profile.customer_account_id)
+    throw new PortalProblem("An approved customer account is required.", 403)
+  if (!/^\d{1,18}$/.test(id)) throw new PortalProblem("Unknown shipment.", 404)
+  const organizationId = await resolveCustomerOrganization(profile.customer_account_id)
+  if (!organizationId) throw new PortalProblem("Unknown customer account.", 403)
+  const { data, error } = await createLoadsAdminClient().from("shipments")
+    .select("id,shipment_id,customer_name,tai_attachments,status,tracking,current_location,location_updated_at,from_city,from_state,to_city,to_state").eq("id", id).eq("customer_tai_organization_id", organizationId).maybeSingle()
   if (error) throw new Error(error.message)
-  return (data ?? [])
-    .map((c: { name: string | null }) => c.name)
-    .filter((n): n is string => Boolean(n))
+  if (!data) throw new PortalProblem("Shipment not found.", 404)
+  return data
+}
+
+/** Staff can link a secondary contact to a single carrier in protected Auth app_metadata. */
+export async function assignedCarrierNames(user: User, profile: Profile) {
+  if (profile.role !== "carrier" || profile.status !== "approved") return []
+  const carrierId: unknown = user.app_metadata?.portal_carrier_id
+  const directory = createLoadsAdminClient().from("carriers")
+  if (carrierId != null) {
+    if (profile.highway_status !== "verified") return []
+    if (typeof carrierId !== "number" || !Number.isSafeInteger(carrierId) || carrierId <= 0) return []
+    const { data, error } = await directory.select("name").eq("id", carrierId).maybeSingle()
+    if (error) throw new Error(error.message)
+    return data?.name ? [String(data.name)] : []
+  }
+  if (!user.email) return []
+  const email = user.email.trim().toLowerCase()
+  const pattern = email.replace(/[\\%_]/g, "\\$&")
+  const { data, error } = await directory.select("name,email").ilike("email", pattern)
+  if (error) throw new Error(error.message)
+  return (data ?? []).filter(row => row.email?.toLowerCase() === email && row.name).map(row => String(row.name))
+}
+
+export async function carrierTrackingShipment(user: User, profile: Profile, id: string) {
+  const carriers = await assignedCarrierNames(user, profile)
+  if (!carriers.length) throw new PortalProblem("Shipment not found.", 404)
+  const { data, error } = await createLoadsAdminClient().from("shipments")
+    .select("shipment_id,status,tracking,current_location,location_updated_at,from_city,from_state,to_city,to_state")
+    .eq("id", id).in("carrier_name", carriers).maybeSingle()
+  if (error) throw new Error(error.message)
+  if (!data) throw new PortalProblem("Shipment not found.", 404)
+  return data
 }

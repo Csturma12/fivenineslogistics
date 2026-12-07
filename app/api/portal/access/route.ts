@@ -3,6 +3,7 @@ import { publicOrigin } from "@/lib/public-origin"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { sendPortalEmail } from "@/lib/portal-mail"
 import { site } from "@/lib/site"
+import { authRedirectPath } from "@/lib/portal-auth-routing"
 
 const ADMIN_TO = site.teamInbox
 
@@ -107,9 +108,9 @@ export async function POST(req: NextRequest) {
 
     // Point the recipient at our OWN confirm route (SSR token_hash flow),
     // not Supabase's implicit-hash redirect.
-    const confirmUrl = `${publicOrigin(req)}/auth/confirm?token_hash=${hashedToken}&type=magiclink&next=${encodeURIComponent(
-      "/portal/home",
-    )}`
+    const next = authRedirectPath(typeof body.trackingId === "string"
+      ? "/portal/" + approvedRole + "/track/" + body.trackingId : null)
+    const confirmUrl = `${publicOrigin(req)}/auth/confirm?token_hash=${hashedToken}&type=magiclink&next=${encodeURIComponent(next)}`
 
     const { error: mailErr } = await sendPortalEmail({
       to: [email],

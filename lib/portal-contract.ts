@@ -103,6 +103,7 @@ export type Workspace = {
   email: string;
   staff: boolean;
   profile: Profile | null;
+  linkedCarrier?: boolean;
   loadWindow?: { from: string; through: string };
   hint: string;
   company: string;

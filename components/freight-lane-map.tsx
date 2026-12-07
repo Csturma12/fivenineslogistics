@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import useSWR from "swr"
 import { ArrowUpRight, MapPin, MoveRight } from "lucide-react"
 import { useRequestCapacity } from "@/components/request-capacity-panel"
@@ -12,47 +12,12 @@ import {
   type FreightLane,
 } from "@/lib/freight-lanes"
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- the Maps JS API is loaded at runtime without bundled types */
-declare global {
-  interface Window {
-    google?: any
-    __fiveNinesMapsReady?: () => void
-    gm_authFailure?: () => void
-  }
-}
+import { loadGoogleMaps, MAP_ID, MAPS_KEY } from "@/lib/google-maps-loader"
 
-const MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
-const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID
-
+/* eslint-disable @typescript-eslint/no-explicit-any -- Google Maps is loaded at runtime */
 const COLORS = { blue: "#1768b2", ink: "#12345a", signal: "#21b975", line: "#9fb6cc" }
 
 type MapStatus = "loading" | "ready" | "unavailable"
-
-let mapsPromise: Promise<any> | null = null
-
-function loadGoogleMaps(key: string): Promise<any> {
-  if (window.google?.maps?.Map) return Promise.resolve(window.google)
-  if (mapsPromise) return mapsPromise
-  mapsPromise = new Promise((resolve, reject) => {
-    window.__fiveNinesMapsReady = () => resolve(window.google)
-    const script = document.createElement("script")
-    const params = new URLSearchParams({
-      key,
-      v: "weekly",
-      loading: "async",
-      libraries: "marker",
-      callback: "__fiveNinesMapsReady",
-    })
-    script.src = `https://maps.googleapis.com/maps/api/js?${params}`
-    script.async = true
-    script.onerror = () => {
-      mapsPromise = null
-      reject(new Error("Google Maps failed to load"))
-    }
-    document.head.appendChild(script)
-  })
-  return mapsPromise
-}
 
 const quietStyles = [
   { elementType: "labels.icon", stylers: [{ visibility: "off" }] },
@@ -75,20 +40,40 @@ async function fetchFeed(url: string): Promise<FreightFeed> {
 }
 
 export function FreightLaneMap() {
-  const { data, error } = useSWR<FreightFeed>("/api/freight-map", fetchFeed, { refreshInterval: 60_000 })
+  const container = useRef<HTMLDivElement>(null)
+  const [nearby, setNearby] = useState(false)
+  useEffect(() => {
+    if (!container.current || !("IntersectionObserver" in window)) {
+      setNearby(true)
+      return
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setNearby(true)
+        observer.disconnect()
+      }
+    }, { rootMargin: "500px" })
+    observer.observe(container.current)
+    return () => observer.disconnect()
+  }, [])
+  const { data, error } = useSWR<FreightFeed>(nearby ? "/api/freight-map" : null, fetchFeed, { refreshInterval: 60_000 })
   const allLanes = data?.lanes ?? emptyLanes
   const period = data ? feedPeriod(data) : ""
   const { openLane } = useRequestCapacity()
+  const request = useCallback((lane: FreightLane) => {
+    openLane({ origin: cityLabel(lane.origin), destination: cityLabel(lane.destination) })
+  }, [openLane])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [status, setStatus] = useState<MapStatus>(MAPS_KEY ? "loading" : "unavailable")
   const mapEl = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<any>(null)
+  const lastViewport = useRef<{ map: any; laneId: string | null } | null>(null)
   const overlays = useRef(new Map<string, { setSelected: (on: boolean) => void }>())
 
   const selected = allLanes.find((l) => l.id === selectedId)
 
   useEffect(() => {
-    if (!MAPS_KEY || !mapEl.current) return
+    if (!nearby || !MAPS_KEY || !mapEl.current) return
     let cancelled = false
     window.gm_authFailure = () => setStatus("unavailable")
 
@@ -116,7 +101,7 @@ export function FreightLaneMap() {
       cancelled = true
       delete window.gm_authFailure
     }
-  }, [])
+  }, [nearby])
 
   useEffect(() => {
     if (!map || !window.google?.maps) return
@@ -166,6 +151,12 @@ export function FreightLaneMap() {
       const position = market.origin.position
       if (!position) continue
       const title = `${laneTitle(market)}: ${market.shipments} shipments`
+      const requestMarket = () => {
+        setSelectedId(market.id)
+        request(market)
+      }
+      // Keep the larger market's pin above nearby pins at national zoom.
+      const pinOrder = (selected: boolean) => selected ? 2_147_483_647 : market.shipments
       let setSelected: (on: boolean) => void
 
       if (Advanced) {
@@ -175,19 +166,19 @@ export function FreightLaneMap() {
         const size = Math.round(markerScale(market.shipments) * 2.2)
         pin.style.width = pin.style.height = `${size}px`
         const marker = new Advanced({ map, position, title, content: pin, gmpClickable: true })
-        const listener = marker.addListener("click", () => setSelectedId(market.id))
-        cleanup.push(() => { listener.remove(); marker.map = null })
+        marker.addEventListener("gmp-click", requestMarket)
+        cleanup.push(() => { marker.removeEventListener("gmp-click", requestMarket); marker.map = null })
         setSelected = (on) => {
           pin.dataset.selected = String(on)
-          marker.zIndex = on ? 30 : 10
+          marker.zIndex = pinOrder(on)
         }
       } else {
         const marker = new maps.Marker({ map, position, title, optimized: true })
-        const listener = marker.addListener("click", () => setSelectedId(market.id))
+        const listener = marker.addListener("click", requestMarket)
         cleanup.push(() => { listener.remove(); marker.setMap(null) })
         setSelected = (on) =>
           marker.setOptions({
-            zIndex: on ? 30 : 10,
+            zIndex: pinOrder(on),
             label: { text: String(market.shipments), color: "#ffffff", fontSize: "11px", fontWeight: "600" },
             icon: {
               path: maps.SymbolPath.CIRCLE,
@@ -206,13 +197,16 @@ export function FreightLaneMap() {
       cleanup.forEach(remove => remove())
       activeOverlays.clear()
     }
-  }, [map, allLanes])
+  }, [map, allLanes, request])
 
   useEffect(() => {
     if (status !== "ready") return
     overlays.current.forEach((o, id) => o.setSelected(id === selectedId))
     const maps = window.google?.maps
     if (!map || !maps) return
+    const laneId = selected?.id ?? null
+    const previous = lastViewport.current
+    if (previous && previous.map === map && previous.laneId === laneId) return
     if (!selected) {
       const bounds = new maps.LatLngBounds()
       for (const lane of allLanes) {
@@ -221,7 +215,8 @@ export function FreightLaneMap() {
           bounds.extend(lane.destination.position)
         }
       }
-      if (!bounds.isEmpty()) map.fitBounds(bounds, 40)
+      if (bounds.isEmpty()) return
+      map.fitBounds(bounds, 40)
     } else if (!selected.origin.position || !selected.destination.position) {
       return
     } else if (selected.kind === "local") {
@@ -233,13 +228,11 @@ export function FreightLaneMap() {
       bounds.extend(selected.destination.position)
       map.fitBounds(bounds, 64)
     }
+    lastViewport.current = { map, laneId }
   }, [map, status, allLanes, selectedId, selected])
 
-  const request = (lane: FreightLane) =>
-    openLane({ origin: cityLabel(lane.origin), destination: cityLabel(lane.destination) })
-
   return (
-    <div className="lane-map">
+    <div ref={container} className="lane-map">
       <div className="lane-map-header">
         <div>
           <p className="eyebrow">
@@ -294,7 +287,7 @@ export function FreightLaneMap() {
           </button>
         </div>
       ) : (
-        <p className="lane-map-meta">{data && !allLanes.length ? "No qualifying shipments in this period." : "Select a local move or lane to request capacity."}</p>
+        <p className="lane-map-hint">{data && !allLanes.length ? "No qualifying shipments in this period." : "Select a local move or lane to request capacity."}</p>
       )}
     </div>
   )
