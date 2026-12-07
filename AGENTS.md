@@ -15,7 +15,7 @@ Read this file before editing code or opening a PR. (`CLAUDE.md` imports this fi
 ## 1. How the site works
 
 - **Stack & hosting:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4. Deployed on **Vercel**. Merging to `main` automatically deploys to production.
-- **Public marketing site:** `/` (homepage + freight lane map), `/capabilities`, `/who-we-serve`, `/carriers`, `/carrier-vetting`, `/request-capacity`, `/request-documents`, `/company`, `/consulting`, `/growth`, `/rate-intel`, `/work-with-us`, `/privacy`, `/terms`.
+- **Public marketing site:** `/` (homepage + freight lane map), `/capabilities`, `/who-we-serve`, `/carriers`, `/carrier-vetting`, `/request-capacity`, `/request-documents`, `/company`, `/company/crew`, `/consulting`, `/growth`, `/rate-intel`, `/work-with-us`, `/privacy`, `/terms`.
 - **Customer & carrier portal:** `/portal`, `/portal/customer`, `/portal/carrier`, `/portal/home`, `/portal/reset-password`, backed by `/api/portal/*` and `lib/portal-*.ts`.
 - **Staff Agent Desk & TMS bridge:** `/agent-desk`, `/api/tms/loads`, `/api/tms/portal-inbox`. Connects to the separate operations dashboard repo (`Csturma12/primary-freight-dashboard`, hosted on Fly.io).
 - **Branding:** Use `FiveNinesForged` (`components/five-nines-forged.tsx`) for the Five Nines logo lockup and keep styles on the existing tokens in `app/globals.css` and `app/redesign.css`.
@@ -25,10 +25,10 @@ Read this file before editing code or opening a PR. (`CLAUDE.md` imports this fi
 | Project | Ref | Env vars | Used for |
 | --- | --- | --- | --- |
 | Website Supabase | `pzupanvsfrgudoghpjpq` | `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Portal Auth, `fn_profiles`, `fn_loads`, `fn_bids`, `fn_bookings`, `fn_notifications`, `fn_requests`, `fn_load_documents`, `fn_company_documents`, private document storage |
-| Operations Supabase | `nonqwidfqrklksjluloz` | `LOADS_SUPABASE_URL`, `LOADS_SUPABASE_SERVICE_ROLE_KEY` | Read-only TAI-synced `shipments` and carrier lookups |
+| Operations Supabase | `nonqwidfqrklksjluloz` | `LOADS_SUPABASE_URL`, `LOADS_SUPABASE_SERVICE_ROLE_KEY` | Website runtime reads TAI-synced `shipments` and carrier records. The maintenance script `scripts/backfill-carrier-contacts.mjs` can update carrier records with `--apply`. |
 
 - Never run website migrations on `nonqwidfqrklksjluloz`, and never run operations migrations on `pzupanvsfrgudoghpjpq`.
-- Leave the retired project `gkerqkqrivrnlkoysupu` alone.
+- Preserve the legacy source database `gkerqkqrivrnlkoysupu` while migration is incomplete. Do not delete it.
 - Do not deploy `Csturma12/primary-freight-dashboard` to Vercel or copy its code into this repo without explicit approval.
 
 ## 3. Hard rules (never break these)
@@ -40,7 +40,7 @@ Read this file before editing code or opening a PR. (`CLAUDE.md` imports this fi
   - **Carriers must NEVER see:** customer names, `customer_account_id`, customer `sell` rates, `margin`, internal notes, TAI IDs, or driver details. Always project through `carrierLoad()` in `lib/portal-contract.ts`.
   - **Customers must NEVER see:** carrier `buy` rates, `margin`, carrier names on uncovered loads, other customers' loads, or internal notes.
 - **Private documents:** Always verify ownership server-side and serve via short-lived signed URLs with `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`.
-- **No fake data or live writes:** Never show sample/mock data to signed-in users. Never create, reset, or copy real customer/carrier accounts. Never send real emails (`RESEND_API_KEY`) or write to TAI without explicit owner approval for that action.
+- **No fake data or live writes:** Keep sample data out of ordinary signed-in portal sessions. The verified owner can access the sample workspace at `/portal/test` from `/agent-desk`. Obtain explicit owner approval for each action that provisions, resets, or copies real accounts (including `scripts/create-customer-logins.mjs`), sends real email, or writes to TAI. Outbound email uses the Gmail API through `lib/mailer.ts` with `GOOGLE_SA_JSON` and `MAIL_IMPERSONATE`. Treat the legacy `RESEND_API_KEY` as a secret.
 - **Secrets:** Never read, print, commit, probe, or rotate `.env*` files or live keys (`TAI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `LOADS_SUPABASE_SERVICE_ROLE_KEY`, `TMS_INGEST_TOKEN`, `RESEND_API_KEY`, `GOOGLE_SA_JSON`).
 
 ## 4. Merging to `main` — do and do not
