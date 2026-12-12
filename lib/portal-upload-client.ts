@@ -101,6 +101,8 @@ export async function uploadDocument(form: FormData, deps: UploadDeps = {}): Pro
   try {
     finishRes = await fetcher("/api/portal/documents", finishRequest);
     finished = await readPortalBody(finishRes);
+    if (load && (kind === "pod" || kind === "invoice") && finishRes.status === 503)
+      throw new Error(UNCONFIRMED_UPLOAD);
   } catch {
     if (split) throw new Error(UNCONFIRMED_UPLOAD);
     // A lost reply may follow a committed record. Retry the same path once;

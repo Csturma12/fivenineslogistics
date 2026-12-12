@@ -3,8 +3,10 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { RequestCapacityProvider } from "@/components/RequestCapacityDrawer";
+import { WorkWithUsProvider } from "@/components/WorkWithUsDrawer";
 import "./globals.css";
 import "./redesign.css";
+import "./theme-v2.css";
 
 const _geistSans = Geist({ subsets: ["latin"], variable: "--font-geist-sans" });
 const _geistMono = Geist_Mono({
@@ -87,17 +89,18 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="bg-background">
-      <head>
+      <body
+        className={`${_geistSans.variable} ${_geistMono.variable} antialiased font-sans`}
+      >
+        {/* Rendered in body: tools that inject scripts into <head> would otherwise cause a hydration mismatch. */}
         <script
           type="application/ld+json"
           // JSON-LD is static, server-rendered data; it never includes user input.
           dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
         />
-      </head>
-      <body
-        className={`${_geistSans.variable} ${_geistMono.variable} antialiased font-sans`}
-      >
-        <RequestCapacityProvider>{children}</RequestCapacityProvider>
+        <RequestCapacityProvider>
+          <WorkWithUsProvider>{children}</WorkWithUsProvider>
+        </RequestCapacityProvider>
         {process.env.NODE_ENV === "production" && (
           <>
             <Analytics />

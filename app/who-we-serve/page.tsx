@@ -5,8 +5,7 @@ import { Button } from "@/components/ui/button"
 import { RequestCapacityButton } from "@/components/request-capacity-trigger"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
-import { NetworkCta } from "@/components/network-cta"
-import { GatewayNetwork } from "@/components/gateway-network"
+import { UnifiedGatewayNetwork } from "@/components/unified-gateway-network"
 import { sectors, whoWeServePage, whoWeServeInputs, site } from "@/lib/site"
 
 export const metadata: Metadata = {
@@ -20,7 +19,7 @@ export default function WhoWeServePage() {
     <>
       <SiteHeader />
       <main>
-        <section className="hero-grid border-b border-border">
+        <section className="hero-grid border-b border-border" data-hero="who-we-serve">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
             <span className="font-mono text-xs uppercase tracking-wider text-primary">
               {whoWeServePage.eyebrow}
@@ -135,8 +134,7 @@ export default function WhoWeServePage() {
           </div>
         </section>
 
-        <GatewayNetwork />
-        <NetworkCta />
+        <UnifiedGatewayNetwork />
       </main>
       <SiteFooter />
     </>

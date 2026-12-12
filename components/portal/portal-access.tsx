@@ -12,13 +12,15 @@ import {
   ShieldCheck,
 } from "lucide-react"
 import { FiveNinesMark } from "@/components/five-nines-mark"
+import { FiveNinesFlatbedMark } from "@/components/five-nines-flatbed-mark"
 import { createClient } from "@/lib/supabase/client"
 import { RequestCapacityTrigger } from "@/components/request-capacity-trigger"
 import { isAgentDeskEmail } from "@/lib/portal-access-policy"
+import { portalLoginEmail } from "@/lib/portal-username"
 
 type Role = "customer" | "carrier" | "staff"
 type Mode = "signin" | "register"
-type Status = "idle" | "submitting" | "confirm" | "recovered" | "error"
+type Status = "idle" | "submitting" | "confirm" | "recovered" | "linkSent" | "error"
 
 const roleCopy = {
   staff: {
@@ -34,7 +36,7 @@ const roleCopy = {
     companyPlaceholder: "Five Nines Logistics",
   },
   customer: {
-    eyebrow: "Customer access",
+    eyebrow: "Shipper & customer access",
     title: "A direct line to your freight team.",
     description:
       "Create an account to reach the team coordinating your freight. Confirm your email once, then sign in anytime with your password.",
@@ -74,7 +76,7 @@ function messageForSignIn(raw: string): string {
   return "We couldn't sign you in. Try again."
 }
 
-export function PortalSignIn({ role }: { role: Role }) {
+export function PortalSignIn({ role, trackingId }: { role: Role; trackingId?: string }) {
   const copy = roleCopy[role]
   const router = useRouter()
 
@@ -95,13 +97,17 @@ export function PortalSignIn({ role }: { role: Role }) {
 
   async function handleSignIn() {
     const supabase = createClient()
-    const { error: signInErr } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+    const { error: signInErr } = await supabase.auth.signInWithPassword({
+      email: portalLoginEmail(email),
+      password,
+    })
     if (signInErr) {
       setStatus("error")
       setError(messageForSignIn(signInErr.message))
       return
     }
-    router.replace(role === "staff" ? "/agent-desk" : "/portal/home")
+    router.replace(role !== "staff" && trackingId && /^\d{1,18}$/.test(trackingId)
+      ? "/portal/" + role + "/track/" + trackingId : role === "staff" ? "/agent-desk" : "/portal/home")
     router.refresh()
   }
 
@@ -163,15 +169,56 @@ export function PortalSignIn({ role }: { role: Role }) {
     }
   }
 
+  async function handleEmailLink() {
+    if (role === "staff") return
+    if (!email) {
+      setStatus("error")
+      setError("Enter your email above, then tap the link button again.")
+      return
+    }
+    setStatus("submitting")
+    setError("")
+    try {
+      const response = await fetch("/api/portal/access", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, role, trackingId }),
+      })
+      const data = (await response.json()) as { error?: string }
+      if (!response.ok) {
+        setStatus("error")
+        setError(data.error ?? "We couldn't send your link. Try again.")
+        return
+      }
+      setStatus("linkSent")
+    } catch {
+      setStatus("error")
+      setError("We couldn't reach the portal. Check your connection and try again.")
+    }
+  }
+
   const showConfirmPanel = status === "confirm"
-  const showRecoveredPanel = status === "recovered"
+  const showRecoveredPanel = status === "recovered" || status === "linkSent"
 
   return (
     <div className="grid overflow-hidden rounded-xl border border-border lg:grid-cols-2">
       <div className="flex flex-col justify-between gap-10 bg-navy p-6 text-navy-foreground sm:p-8">
-        <div className="flex items-center gap-2.5">
-          <FiveNinesMark className="h-7 w-7 shrink-0 text-navy-foreground" />
-          <span className="text-sm font-semibold tracking-tight">FIVE NINES</span>
+        <div className="flex items-center gap-3">
+          {role === "carrier" ? (
+            <FiveNinesFlatbedMark className="h-8 w-8 shrink-0 text-navy-foreground" animated />
+          ) : (
+            <FiveNinesMark className="h-7 w-7 shrink-0 text-navy-foreground" animated />
+          )}
+          <div className="flex flex-col">
+            <span className="text-sm font-semibold tracking-tight">FIVE NINES</span>
+            <span className="font-mono text-[10px] uppercase tracking-widest text-navy-foreground/60">
+              {role === "carrier"
+                ? "Carrier Control Tower"
+                : role === "staff"
+                  ? "Operations Desk"
+                  : "Shipper Control Tower"}
+            </span>
+          </div>
         </div>
 
         <div>
@@ -196,7 +243,7 @@ export function PortalSignIn({ role }: { role: Role }) {
         </div>
 
         <p className="font-mono text-[10px] uppercase tracking-wider text-navy-foreground/45">
-          Email-verified · encrypted passwords · secure sessions
+          Email-verified · encrypted passwords �� secure sessions
         </p>
       </div>
 
@@ -227,8 +274,17 @@ export function PortalSignIn({ role }: { role: Role }) {
               <h2 className="text-xl font-semibold tracking-tight text-foreground">Check your email</h2>
             </div>
             <p className="text-[13px] leading-relaxed text-muted-foreground">
-              If an account exists for <span className="font-medium text-foreground">{email}</span>, we sent a
-              link to reset your password. It expires in about an hour.
+              {status === "linkSent" ? (
+                <>
+                  If <span className="font-medium text-foreground">{email}</span> is approved for the portal, we
+                  sent a one-tap sign-in link. It expires in about an hour.
+                </>
+              ) : (
+                <>
+                  If an account exists for <span className="font-medium text-foreground">{email}</span>, we sent a
+                  link to reset your password. It expires in about an hour.
+                </>
+              )}
             </p>
             <button
               type="button"
@@ -289,12 +345,13 @@ export function PortalSignIn({ role }: { role: Role }) {
             <form className="mt-6 flex flex-col gap-4" onSubmit={handleSubmit}>
               <label className="flex flex-col gap-1.5">
                 <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                  Work email
+                  {mode === "signin" && role === "customer" ? "Username or work email" : "Work email"}
                 </span>
                 <input
-                  type="email"
+                  type={mode === "signin" && role === "customer" ? "text" : "email"}
                   required
-                  autoComplete="email"
+                  autoCapitalize="none"
+                  autoComplete={mode === "signin" ? "username" : "email"}
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   placeholder={copy.emailPlaceholder}
@@ -378,6 +435,18 @@ export function PortalSignIn({ role }: { role: Role }) {
                   className="self-start font-mono text-[11px] uppercase tracking-wider text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 >
                   Forgot password?
+                </button>
+              )}
+
+              {mode === "signin" && role !== "staff" && (
+                <button
+                  type="button"
+                  onClick={handleEmailLink}
+                  disabled={status === "submitting"}
+                  className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border py-2.5 font-mono text-xs uppercase tracking-wider text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                >
+                  <MailCheck className="size-3.5" aria-hidden="true" />
+                  Email me a sign-in link
                 </button>
               )}
             </form>

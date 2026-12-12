@@ -24,9 +24,12 @@ import {
   result,
   sameOrigin,
 } from "@/lib/portal-service";
-import { syncOpenLoads } from "@/lib/portal-load-sync";
+import { syncOpenLoads, taiCarrierRates } from "@/lib/portal-load-sync";
 import { pickupWindow } from "@/lib/portal-load-window";
 import { isTaiTrailerType } from "@/lib/tai-equipment";
+import { publicOrigin } from "@/lib/public-origin";
+import { sendPortalEmail } from "@/lib/portal-mail";
+import { ContactProblem, parseCustomerInput, provisionCustomer, sendCustomerInvite } from "@/lib/portal-customer-contacts";
 
 export const dynamic = "force-dynamic";
 const LOAD_FIELDS =
@@ -63,6 +66,8 @@ export async function GET(request: Request) {
       email: user.email,
       staff,
       profile,
+      linkedCarrier: profile?.role === "carrier" && profile.highway_status === "verified" &&
+        Number.isSafeInteger(user.app_metadata?.portal_carrier_id) && user.app_metadata.portal_carrier_id > 0,
       hint: user.app_metadata?.role || "",
       company: user.app_metadata?.company || "",
       companyDocuments,
@@ -82,6 +87,7 @@ export async function GET(request: Request) {
         requests,
         notifications,
         loads,
+        customerContacts,
       ] = await Promise.all([
         db
           .from("fn_profiles")
@@ -119,6 +125,12 @@ export async function GET(request: Request) {
           .select(`${LOAD_FIELDS},external_id`)
           .order("updated_at", { ascending: false })
           .limit(200),
+        db
+          .from("fn_profiles")
+          .select("user_id,email,role,company,details,status,customer_account_id,version,updated_at")
+          .eq("role", "customer")
+          .order("company")
+          .limit(5000),
       ]);
       return Response.json(
         {
@@ -130,6 +142,7 @@ export async function GET(request: Request) {
           requests: result(requests),
           notifications: result(notifications),
           loads: result(loads),
+          customerContacts: result(customerContacts),
         },
         { headers: { "Cache-Control": "private, no-store" } },
       );
@@ -203,7 +216,7 @@ export async function GET(request: Request) {
             (afterId) => {
               const query = db
                 .from("fn_loads")
-                .select(LOAD_FIELDS, { count: "exact" })
+                .select(`${LOAD_FIELDS},external_id`, { count: "exact" })
                 .eq("status", "available")
                 .is("reserved_by", null)
                 .gte("updated_at", new Date(now - 86400000).toISOString())
@@ -218,7 +231,16 @@ export async function GET(request: Request) {
           );
           loadVersion = loadVersionToken("carrier", snapshot.version, eligibility);
           snapshot.rows.sort((a, b) => comparePickupDate(a, b, "asc"));
-          loads = snapshot.rows.map((row) => carrierLoad(row, process.env.PORTAL_AUTO_BOOK_ENABLED === "true"));
+          const rates = await taiCarrierRates(
+            snapshot.rows.map((row) => String(row.external_id || "")),
+          ).catch((error) => {
+            console.error("TAI rate lookup failed", error instanceof Error ? error.message : error);
+            return new Map<string, number>();
+          });
+          loads = snapshot.rows.map((row) => ({
+            ...carrierLoad(row, process.env.PORTAL_AUTO_BOOK_ENABLED === "true"),
+            rate_usd: rates.get(String(row.external_id || "")) ?? null,
+          }));
         }
       }
       const historyRows = historyIds.length
@@ -497,6 +519,46 @@ export async function POST(request: Request) {
           .update({ status: "completed" })
           .eq("id", uuid(body.id)),
       );
+    } else if (action === "add_customer") {
+      // TAI-style: a customer is saved with its contacts, and each contact gets a login.
+      if (!staff) throw new PortalProblem("Agent desk access required.", 403);
+      let input;
+      try {
+        input = parseCustomerInput(body);
+      } catch (e) {
+        if (e instanceof ContactProblem) throw new PortalProblem(e.message);
+        throw e;
+      }
+      const contacts = await provisionCustomer(db, input, {
+        origin: publicOrigin({ headers: request.headers, nextUrl: new URL(request.url) }),
+        send: sendPortalEmail,
+      });
+      const failed = contacts.filter((c) => c.status === "failed" || !c.invited);
+      after(flushNotifications);
+      return Response.json({
+        ok: failed.length === 0,
+        contacts,
+        message: failed.length
+          ? `Saved ${contacts.length - failed.length} of ${contacts.length}. Check the contacts marked below.`
+          : `Saved ${input.company} with ${contacts.length} contact${contacts.length === 1 ? "" : "s"}. Each one was emailed a link to choose a password.`,
+      });
+    } else if (action === "resend_customer_invite") {
+      // Email only: never changes the contact's status, so a suspended login stays suspended.
+      if (!staff) throw new PortalProblem("Agent desk access required.", 403);
+      const email = text(body.email, 254).toLowerCase();
+      const p = result(
+        await db.from("fn_profiles").select("role,status,company,details").eq("email", email).maybeSingle(),
+      ) as { role: string; status: string; company: string; details: Record<string, unknown> } | null;
+      if (!p || p.role !== "customer") throw new PortalProblem("No customer login for that email.", 404);
+      if (p.status === "suspended") throw new PortalProblem("That login is suspended. Re-approve it before sending a login email.");
+      const sent = await sendCustomerInvite(
+        db,
+        { email, name: String(p.details?.contact || email), company: p.company },
+        { origin: publicOrigin({ headers: request.headers, nextUrl: new URL(request.url) }), send: sendPortalEmail },
+      );
+      if (!sent.invited) throw new PortalProblem(sent.message || "The login email could not be sent.", 502);
+      after(flushNotifications);
+      return Response.json({ ok: true, message: `Login email sent to ${email}.` });
     } else if (action === "retry_notifications") {
       if (!staff) throw new PortalProblem("Agent desk access required.", 403);
     } else throw new PortalProblem("Unknown action.");

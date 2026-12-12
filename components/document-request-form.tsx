@@ -55,7 +55,7 @@ export function DocumentRequestForm({ defaultAudience = "shipper" }: { defaultAu
     return (
       <div
         ref={(el) => {
-          el?.scrollIntoView({ behavior: "smooth", block: "start" })
+          el?.scrollIntoView({ block: "start" })
           el?.focus({ preventScroll: true })
         }}
         tabIndex={-1}

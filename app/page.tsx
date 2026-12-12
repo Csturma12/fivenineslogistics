@@ -20,6 +20,8 @@ import { SiteFooter } from "@/components/site-footer";
 import { CapabilityExplorer } from "@/components/capability-explorer";
 import { FiveNinesStandard } from "@/components/five-nines-standard";
 import { MissionCriticalExecutions } from "@/components/mission-critical-executions";
+import { FreightLaneMap } from "@/components/freight-lane-map";
+import { TopPickupOrigins } from "@/components/portal/pickup-demand";
 import { site } from "@/lib/site";
 export const metadata: Metadata = {
   title:
@@ -364,6 +366,10 @@ export default function Page() {
               <Clock3 size={16} aria-hidden="true" />
               One point of contact across every leg.
             </div>
+          </div>
+          <div className="col-span-full min-w-0">
+            <FreightLaneMap />
+            <TopPickupOrigins />
           </div>
         </section>
         <section className="closing-section">

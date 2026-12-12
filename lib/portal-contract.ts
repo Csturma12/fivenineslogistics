@@ -26,6 +26,8 @@ export type PortalLoad = {
   status: string;
   auto_book: boolean;
   carrier_offer_usd: number | null;
+  /** Carrier (buy) rate posted in TAI. Never the customer sell rate. */
+  rate_usd?: number | null;
   tracking_location?: string | null;
   tracking_at?: string | null;
   external_id?: string;
@@ -101,6 +103,7 @@ export type Workspace = {
   email: string;
   staff: boolean;
   profile: Profile | null;
+  linkedCarrier?: boolean;
   loadWindow?: { from: string; through: string };
   hint: string;
   company: string;
@@ -115,6 +118,8 @@ export type Workspace = {
   historyLoads?: PortalLoad[];
   highwayUrl: string | null;
   profiles?: Profile[];
+  /** Agent desk: every customer contact linked to a TAI customer, not just the recent 200 profiles. */
+  customerContacts?: Profile[];
   notifications?: { id: string; subject: string; last_error: string | null }[];
 };
 export class PortalProblem extends Error {

@@ -1,10 +1,12 @@
 "use client";
+import { centralToday } from "@/lib/portal-contract";
 import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Loader2, Plus, Search, X } from "lucide-react";
-import type { LoadDocumentKind, PortalShipment, ReferenceType, ShipmentStage } from "@/lib/portal-shipments";
+import type { LoadDocumentKind, PortalShipment, ReferenceType } from "@/lib/portal-shipments";
 import { uploadDocument } from "@/lib/portal-upload-client";
 import { Empty, Panel } from "./workspace-ui";
+import { CustomerShipmentDialog, type ShipmentAction } from "./customer-shipment-actions";
 
 function LoadDocButton({
   kind,
@@ -21,7 +23,7 @@ function LoadDocButton({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const name = kind === "pod" ? "POD" : "Invoice";
+  const name = kind === "pod" ? "POD" : "invoice";
   const added = count > 0;
 
   const upload = async (file: File) => {
@@ -60,7 +62,7 @@ function LoadDocButton({
         disabled={disabled || busy}
         onClick={() => input.current?.click()}
         title={added ? `${count} ${name} file${count === 1 ? "" : "s"} on file. Click to add another.` : `Add ${name} for load ${loadNumber}`}
-        aria-label={`${added ? "Add another" : "Add"} ${name} for load ${loadNumber}`}
+        aria-label={`Upload ${name} for load ${loadNumber}${added ? ` (${count} on file)` : ""}`}
         className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide ring-1 ring-inset transition disabled:cursor-not-allowed disabled:opacity-50 ${
           added
             ? "bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100"
@@ -74,7 +76,7 @@ function LoadDocButton({
         ) : (
           <Plus className="size-3" aria-hidden="true" />
         )}
-        {added ? `${name} added` : `Add ${name}`}
+        {busy ? "Uploading…" : `Upload ${name}`}
       </button>
     </>
   );
@@ -88,7 +90,7 @@ type Response = {
 };
 
 type Preset = "next7" | "last7" | "last30" | "last90" | "year" | "all" | "custom";
-type SortKey = "stage" | "loadNumber" | "customer" | "carrier" | "pickup" | "origin" | "destination" | "delivery" | "weight" | "po";
+type SortKey = "stage" | "loadNumber" | "customer" | "carrier" | "pickup" | "origin" | "destination" | "delivery" | "equipment" | "weight" | "po";
 
 const PRESETS: { value: Preset; label: string }[] = [
   { value: "next7", label: "Next 7 days" },
@@ -100,23 +102,14 @@ const PRESETS: { value: Preset; label: string }[] = [
   { value: "custom", label: "Custom range" },
 ];
 
-const STAGES: { value: ShipmentStage; label: string; pill: string }[] = [
-  { value: "uncovered", label: "Uncovered", pill: "bg-red-50 text-red-700 ring-red-200" },
-  { value: "covered", label: "Covered", pill: "bg-blue-50 text-blue-700 ring-blue-200" },
-  { value: "in_transit", label: "In transit", pill: "bg-amber-50 text-amber-800 ring-amber-200" },
-  { value: "delivered", label: "Delivered", pill: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
-  { value: "cancelled", label: "Cancelled", pill: "bg-slate-100 text-slate-600 ring-slate-200" },
-];
-const STAGE_ORDER = Object.fromEntries(STAGES.map((s, i) => [s.value, i])) as Record<ShipmentStage, number>;
-
 const field =
   "h-9 rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900 focus:outline-2 focus:outline-blue-500";
 const label = "mb-1 block font-mono text-[10px] uppercase tracking-[.16em] text-slate-500";
 
 function isoOffset(days: number) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const date = new Date(centralToday() + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 function presetRange(preset: Preset): { from: string; to: string } {
@@ -164,7 +157,8 @@ export function ShipmentBoard({
   const [refType, setRefType] = useState<ReferenceType>("po");
   const [ref, setRef] = useState("");
   const [applied, setApplied] = useState({ from, to, customer, refType, ref });
-  const [stage, setStage] = useState<ShipmentStage | null>(null);
+  const [stage, setStage] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; action: ShipmentAction } | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "pickup", dir: "desc" });
 
   const params = new URLSearchParams({ role, refType: applied.refType });
@@ -183,17 +177,26 @@ export function ShipmentBoard({
   const shipments = data?.shipments ?? [];
   const showCustomer = data?.showCustomer ?? role === "customer";
   const counts = useMemo(() => {
-    const c = {} as Record<ShipmentStage, number>;
-    for (const s of shipments) c[s.stage] = (c[s.stage] || 0) + 1;
+    const c = new Map<string, number>();
+    for (const s of shipments) {
+      const key = s.status;
+      c.set(key, (c.get(key) ?? 0) + 1);
+    }
     return c;
   }, [shipments]);
+  const statuses = new Set(counts.keys());
+  if (stage) statuses.add(stage);
+  const statusOptions = Array.from(statuses).sort().map(value => ({
+    value, label: value, pill: "bg-slate-100 text-slate-800 ring-slate-300",
+  }));
+  const selectedShipment = selection && shipments.find(s => s.id === selection.id);
 
   const rows = useMemo(() => {
-    const filtered = stage ? shipments.filter((s) => s.stage === stage) : shipments;
+    const filtered = stage ? shipments.filter((s) => s.status === stage) : shipments;
     const dir = sort.dir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) => {
-      const av = sort.key === "stage" ? STAGE_ORDER[a.stage] : a[sort.key];
-      const bv = sort.key === "stage" ? STAGE_ORDER[b.stage] : b[sort.key];
+      const av = sort.key === "stage" ? a.status : a[sort.key];
+      const bv = sort.key === "stage" ? b.status : b[sort.key];
       if (av == null && bv == null) return 0;
       if (av == null) return 1;
       if (bv == null) return -1;
@@ -235,7 +238,7 @@ export function ShipmentBoard({
   };
 
   const columns: { key: SortKey; label: string; align?: "right" }[] = [
-    ...(carrierView ? [] : [{ key: "stage" as const, label: "Status" }]),
+    { key: "stage" as const, label: "Status" },
     { key: "loadNumber", label: "Load #" },
     ...(showCustomer ? [{ key: "customer" as const, label: "Customer" }] : []),
     { key: "carrier", label: "Carrier" },
@@ -243,6 +246,7 @@ export function ShipmentBoard({
     { key: "origin", label: "Origin" },
     { key: "destination", label: "Destination" },
     { key: "delivery", label: "Delivery" },
+    { key: "equipment", label: "Equipment" },
     { key: "weight", label: "Weight", align: "right" },
     { key: "po", label: "PO #" },
   ];
@@ -253,7 +257,7 @@ export function ShipmentBoard({
       title={role === "carrier" ? "My loads" : "Shipments"}
     >
       <div className="flex flex-col gap-5">
-        <div role="group" aria-label="Filter by stage" className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Filter by status" className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             aria-pressed={stage === null}
@@ -262,7 +266,7 @@ export function ShipmentBoard({
           >
             <span className="font-mono tabular-nums">{shipments.length}</span> All
           </button>
-          {STAGES.map((s) => (
+          {statusOptions.map((s) => (
             <button
               key={s.value}
               type="button"
@@ -270,7 +274,7 @@ export function ShipmentBoard({
               onClick={() => setStage(stage === s.value ? null : s.value)}
               className={`rounded-md px-3 py-1.5 text-xs font-medium ring-1 ring-inset transition ${stage === s.value ? "bg-[#14365b] text-white ring-[#14365b]" : `${s.pill} hover:brightness-95`}`}
             >
-              <span className="font-mono tabular-nums">{counts[s.value] || 0}</span> {s.label}
+              <span className="font-mono tabular-nums">{counts.get(s.value) || 0}</span> {s.label}
             </button>
           ))}
         </div>
@@ -405,10 +409,6 @@ export function ShipmentBoard({
           </p>
         ) : null}
 
-        {carrierView && staff ? (
-          <p className="text-xs text-slate-500">Staff preview: carriers use these buttons to attach PODs and invoices to their loads.</p>
-        ) : null}
-
         {preview ? (
           <Empty>Test mode: live shipments load here for signed-in accounts.</Empty>
         ) : error ? (
@@ -423,11 +423,6 @@ export function ShipmentBoard({
               <table className="w-full min-w-[960px] border-collapse text-left text-[13px]">
                 <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600">
                   <tr>
-                    {carrierView ? (
-                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
-                        Documents
-                      </th>
-                    ) : null}
                     {columns.map((c) => {
                       const active = sort.key === c.key;
                       const Icon = !active ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
@@ -449,42 +444,23 @@ export function ShipmentBoard({
                         </th>
                       );
                     })}
+                    {carrierView ? null : (
+                      <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
+                        POD
+                      </th>
+                    )}
+                    {!staff && <th scope="col" className="px-3 py-2.5">Load actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {rows.map((s) => {
-                    const st = STAGES[STAGE_ORDER[s.stage]];
                     return (
                       <tr key={s.id} className="hover:bg-blue-50/40">
-                        {carrierView ? (
-                          <td className="whitespace-nowrap px-3 py-2">
-                            <div className="flex items-center gap-1.5">
-                              {(["pod", "invoice"] as const).map((kind) => (
-                                <LoadDocButton
-                                  key={kind}
-                                  kind={kind}
-                                  loadNumber={s.loadNumber}
-                                  count={s.uploads[kind]}
-                                  disabled={staff || s.loadNumber === "—"}
-                                  onDone={docsDone}
-                                />
-                              ))}
-                            </div>
-                          </td>
-                        ) : (
-                          <td className="whitespace-nowrap px-3 py-2">
-                            <div className="flex items-center gap-1.5">
-                              <span className={`inline-block rounded px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${st.pill}`}>
-                                {st.label}
-                              </span>
-                              {s.stage === "delivered" && !s.podOnFile ? (
-                                <span className="inline-block rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-amber-800 ring-1 ring-inset ring-amber-300">
-                                  POD missing
-                                </span>
-                              ) : null}
-                            </div>
-                          </td>
-                        )}
+                        <td className="whitespace-nowrap px-3 py-2">
+                          <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800 ring-1 ring-inset ring-slate-300">
+                            {s.status}
+                          </span>
+                        </td>
                         <td className="whitespace-nowrap px-3 py-2 font-mono text-blue-700">{s.loadNumber}</td>
                         {showCustomer ? (
                           <td className="max-w-52 truncate px-3 py-2 font-medium text-slate-900" title={s.customer || ""}>
@@ -498,10 +474,52 @@ export function ShipmentBoard({
                         <td className="whitespace-nowrap px-3 py-2">{s.origin}</td>
                         <td className="whitespace-nowrap px-3 py-2">{s.destination}</td>
                         <td className="whitespace-nowrap px-3 py-2 tabular-nums">{shortDate(s.delivery)}</td>
+                        <td className="whitespace-nowrap px-3 py-2">{s.equipment || "—"}</td>
                         <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                           {s.weight ? `${s.weight.toLocaleString()} lb` : "—"}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 font-mono">{s.po || "—"}</td>
+                        {carrierView ? null : (
+                          <td className="whitespace-nowrap px-3 py-2">
+                            {s.podOnFile ? (
+                              <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                                <Check className="size-3" aria-hidden="true" />
+                                POD on file
+                              </span>
+                            ) : s.stage === "delivered" ? (
+                              <span className="inline-block rounded bg-amber-50 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide text-amber-800 ring-1 ring-inset ring-amber-300">
+                                POD pending
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                        )}
+                        {carrierView && !staff && <td className="px-3 py-2">
+                          <div className="flex items-center gap-2 whitespace-nowrap">
+                            <a href={`/portal/carrier/track/${s.id}`} aria-label={"Track load " + s.loadNumber}
+                              className="rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
+                              Track load
+                            </a>
+                            {(["pod", "invoice"] as const).map(kind => (
+                              <LoadDocButton key={kind} kind={kind} loadNumber={s.loadNumber}
+                                count={s.uploads[kind]} disabled={s.loadNumber === "—"} onDone={docsDone} />
+                            ))}
+                          </div>
+                        </td>}
+                        {!carrierView && !staff && <td className="px-3 py-2">
+                          <div className="flex gap-2">
+                            <a href={`/portal/customer/track/${s.id}`} aria-label={"Track load " + s.loadNumber}
+                              className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
+                              Track load
+                            </a>
+                            {(["Documents", "View invoice"] as const).map(action =>
+                            <button type="button" key={action} aria-label={action + " for load " + s.loadNumber}
+                              onClick={() => setSelection({ id: s.id, action })}
+                              className="whitespace-nowrap rounded border border-slate-300 px-2 py-1 text-xs text-blue-800 hover:bg-blue-50">
+                              {action}
+                            </button>)}</div>
+                        </td>}
                       </tr>
                     );
                   })}
@@ -520,6 +538,8 @@ export function ShipmentBoard({
           </div>
         )}
       </div>
+      {selection && selectedShipment && <CustomerShipmentDialog key={selection.id + selection.action}
+        shipment={selectedShipment} action={selection.action} close={() => setSelection(null)} />}
     </Panel>
   );
 }

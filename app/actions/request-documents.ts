@@ -1,16 +1,18 @@
 "use server"
 
-import { Resend } from "resend"
+import { sendMail } from "@/lib/mailer"
 import { site } from "@/lib/site"
 
 export type DocumentRequestState = {
   status: "idle" | "success" | "error"
   ticket?: string
   message?: string
-  values?: Record<string, string> & { documents?: string[] }
+  values?: Partial<
+    Record<"audience" | "name" | "company" | "email" | "phone" | "mc_number" | "notes", string>
+  > & { documents?: string[] }
 }
 
-const LEAD_INBOX = process.env.LEAD_INBOX_EMAIL || "sturma@blbxcritical.com"
+const LEAD_INBOX = site.teamInbox
 
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
@@ -73,25 +75,16 @@ export async function submitDocumentRequest(
       </table>
     </div>`
 
-  if (!process.env.RESEND_API_KEY || !process.env.RESEND_EMAIL_DOMAIN) {
-    console.log("[request-documents] Resend not configured; request logged only.", { ticket, rows })
-    return { status: "success", ticket }
-  }
-
-  const resend = new Resend(process.env.RESEND_API_KEY)
-  const { error } = await resend.emails.send(
-    {
-      from: `Five Nines Compliance <dispatch@${process.env.RESEND_EMAIL_DOMAIN}>`,
-      to: [LEAD_INBOX],
+  try {
+    await sendMail({
+      fromName: "Five Nines Compliance",
+      to: [...LEAD_INBOX],
       replyTo: email,
       subject: `Document request ${ticket} · ${company} · ${audience}`,
       html,
-    },
-    { idempotencyKey: `document-request/${email}/${documents.join("|")}` },
-  )
-
-  if (error) {
-    console.log("[request-documents] Resend send failed:", error.message)
+    })
+  } catch (error) {
+    console.error("[request-documents] send failed:", error instanceof Error ? error.message : error, { ticket })
     return fail(
       `Something went wrong sending your request. Email ${site.dispatchEmail} or call ${site.phone} and we'll send the packet manually.`,
     )

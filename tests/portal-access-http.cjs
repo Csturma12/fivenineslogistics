@@ -5,7 +5,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const cwd = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
-assert.ok(args.every(arg => arg === '--webpack'), 'Only the optional --webpack build flag is supported.');
+assert.ok(args.every(arg => ['--webpack', '--carrier-loads'].includes(arg)), 'Only the optional --webpack build flag is supported.');
 const calls = [];
 let profileFixture = null;
 let documentFixtures = [];
@@ -15,6 +15,7 @@ const users = {
     tester: { ...user, email: 'sturma@blbxcritical.com' },
     colleague: { ...user, email: 'dispatch@shipfivenines.com', app_metadata: { owner: true, email: 'chris@shipfivenines.com' } },
     external: { ...user, email: 'outsider@example.test', app_metadata: { staff: true, role: 'staff' }, user_metadata: { staff: true, email: 'chris@shipfivenines.com' } },
+    linkedCarrier: { ...user, email: "secondary@example.test", app_metadata: { portal_carrier_id: 22 } },
     legacyDomain: { ...user, email: 'staff@primarycompanies.com' },
     unconfirmed: { ...user, email: 'chris@shipfivenines.com', email_confirmed_at: null },
     anonymous: { ...user, email: 'chris@shipfivenines.com', is_anonymous: true }
@@ -39,7 +40,18 @@ const stub = http.createServer((req, res) => {
         }
         return res.end(JSON.stringify(users[kind]));
     }
-    if (req.method === 'POST' && url.pathname.startsWith('/storage/v1/object/upload/sign/fn-private-documents/company/')) {
+    if (url.pathname === '/rest/v1/carriers') {
+        return res.end(JSON.stringify(url.searchParams.get('id') === 'eq.22' ? [{ name: 'Fixture Carrier' }] : []));
+    }
+    if (url.pathname === '/rest/v1/shipments') {
+        const assigned = url.searchParams.get('carrier_name') === 'in.(Fixture Carrier)';
+        const loadFilter = url.searchParams.get('shipment_id');
+        const records = ['100', '100-2'].filter(n => assigned && (!loadFilter || loadFilter === 'eq.' + n));
+        res.setHeader('Content-Range', records.length ? '0-' + (records.length - 1) + '/' + records.length : '*/0');
+        return res.end(JSON.stringify(records.map((shipment_id, i) => ({ id: i + 1, shipment_id, status: 'Committed', carrier_name: 'Fixture Carrier' }))));
+    }
+    const signBase = '/storage/v1/object/upload/sign/fn-private-documents/';
+    if (req.method === 'POST' && (url.pathname.startsWith(signBase + 'company/') || url.pathname.startsWith(signBase + user.id + '/'))) {
         calls.push({ type: 'storage-sign', method: req.method, path: url.pathname });
         // This fake response only issues a token. No document bytes or rows are created.
         return res.end(JSON.stringify({ url: `${url.pathname.replace('/storage/v1', '')}?token=synthetic-upload-only` }));
@@ -84,10 +96,12 @@ async function stopChild(child) {
         // Build and runtime use the same local Auth endpoint because Next inlines
         // NEXT_PUBLIC variables during the build. Do not reuse a hosted build.
         const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${supabasePort}`, NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon-key-for-local-smoke', SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-key-for-local-smoke' };
+        env.LOADS_SUPABASE_URL = env.NEXT_PUBLIC_SUPABASE_URL;
+        env.LOADS_SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
         if (process.env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES)
             env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES = process.env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES;
         console.log(`Building production app with synthetic Auth settings${args.includes('--webpack') ? ' (webpack)' : ''}...`);
-        child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'build', ...args], { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'build', ...args.filter(arg => arg === '--webpack')], { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
         child.stdout.on('data', x => logs += x);
         child.stderr.on('data', x => logs += x);
         let buildTimer;
@@ -136,6 +150,37 @@ async function stopChild(child) {
         }
         assert.ok(ready, 'server ready');
         async function request(url, kind, body, spoof = false) { const r = await fetch(origin + url, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { ...(kind ? { Cookie: cookie(kind, spoof) + '; sb-127-auth-token-code-verifier=base64-' + encode('synthetic-pkce-verifier-for-local-only-smoke') } : {}), ...(body ? { Origin: origin, 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10000) }); return { status: r.status, text: await r.text(), location: r.headers.get('location') }; }
+        async function checkCarrierActions() {
+            profileFixture = { user_id: user.id, role: 'carrier', status: 'approved', highway_status: 'verified' };
+            const post = (kind, load, path) => request('/api/portal/documents', 'linkedCarrier',
+                { action: path ? 'record' : 'sign', name: 'delivery.pdf', kind, load, path });
+            const list = await request('/api/portal/shipments', 'linkedCarrier');
+            assert.equal(list.status, 200, list.text);
+            assert.deepEqual(JSON.parse(list.text).shipments.map(s => s.loadNumber), ['100', '100-2']);
+            for (const load of ['100', '100-2']) {
+                for (const kind of ['pod', 'invoice']) {
+                    const signed = await post(kind, load);
+                    assert.equal(signed.status, 200, signed.text);
+                    const path = JSON.parse(signed.text).path;
+                    assert.equal((await post(kind, load === '100' ? '100-2' : '100', path)).status, 400);
+                    assert.equal((await post(kind === 'pod' ? 'invoice' : 'pod', load, path)).status, 400);
+                }
+            }
+            assert.equal((await post('pod', '999')).status, 403);
+            profileFixture.highway_status = 'awaiting_invitation';
+            assert.equal((await post('pod', '100')).status, 403);
+            profileFixture.highway_status = 'verified';
+            for (const status of ['draft', 'suspended']) {
+                profileFixture.status = status;
+                assert.equal((await post('pod', '100')).status, 403);
+            }
+            profileFixture = null;
+            console.log('PASS linked carrier assigned loads, both document kinds, exact path binding and setup gates');
+        }
+        if (args.includes('--carrier-loads')) {
+            await checkCarrierActions();
+            return;
+        }
         for (const [file, heading] of [['privacy.html', 'Privacy Policy'], ['terms.html', 'Terms of Service'], ['support.html', 'Support']]) {
             const policy = await request(`/toolkit/${file}`);
             assert.equal(policy.status, 200, file);
@@ -329,8 +374,9 @@ async function stopChild(child) {
         }
         profileFixture = null;
         console.log('PASS suspended profiles stay denied for staff and external users');
+        await checkCarrierActions();
         assert.equal(calls.filter(x => x.type === 'data' && !['GET', 'HEAD'].includes(x.method)).length, 0);
-        console.log(`SUCCESS final build: auth requests=${calls.filter(x => x.type === 'auth').length}; data reads=${calls.filter(x => x.type === 'data').length}; data writes=0; synthetic storage signatures=1; no real signup/email/upload attempts`);
+        console.log(`SUCCESS final build: auth requests=${calls.filter(x => x.type === 'auth').length}; data reads=${calls.filter(x => x.type === 'data').length}; data writes=0; synthetic storage signatures=${calls.filter(x => x.type === 'storage-sign').length}; no real signup/email/upload attempts`);
     }
     catch (e) {
         console.error(e.stack || e);
