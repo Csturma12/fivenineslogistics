@@ -324,6 +324,10 @@ export async function POST(request: Request) {
     if (action === "initialize") {
       if (!["carrier", "customer"].includes(body.role))
         throw new PortalProblem("Choose a portal.");
+      // app_metadata is server-controlled; a login issued as a customer cannot self-select carrier.
+      const assignedRole = user.app_metadata?.role;
+      if (["carrier", "customer"].includes(assignedRole) && assignedRole !== body.role)
+        throw new PortalProblem(`This login is set up for the ${assignedRole} portal.`, 403);
       result(
         await db
           .from("fn_profiles")
