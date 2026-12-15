@@ -316,6 +316,29 @@ test("openShipmentToLoadRow preserves valid TAI customer scope without exposing 
     null,
   );
 
+  // Quotes remain available to carriers but must not enter the customer's
+  // fn_loads feed, which filters on customer_account_id rather than TAI status.
+  const quote = openShipmentToLoadRow(
+    {
+      id: 3,
+      shipment_id: "132900101",
+      status: "Quote",
+      carrier_name: null,
+      customer_tai_organization_id: "698049",
+      from_city: "Houston",
+      from_state: "TX",
+      to_city: "Dallas",
+      to_state: "TX",
+      ship_date: "2026-12-10",
+      delivery_date: "2026-12-10",
+      equipment_type: "Flatbed",
+      total_weight: 20000,
+    },
+    "2026-12-06T18:00:00.000Z",
+  );
+  assert.equal(quote.status, "available");
+  assert.equal(quote.customer_account_id, null);
+
   // Carrier projection strips customer_account_id and external_id
   const projected = carrierLoad({ id: "00000000-0000-4000-8000-000000000001", ...row }, false);
   assert.equal("customer_account_id" in projected, false);

@@ -46,9 +46,9 @@ export function openShipmentToLoadRow(r: OpenShipment, now: string) {
   return {
     external_id: String(r.shipment_id),
     status: "available",
-    // Preserve server-only TAI customer scope so fn_ingest_loads never wipes
-    // customer_account_id or triggers customer_scope_withdrawn on PFD-synced loads.
-    customer_account_id: customerAccountId(r.customer_tai_organization_id),
+    // Preserve committed customer scope without publishing quotes to the
+    // customer workspace; carrier availability does not depend on this field.
+    customer_account_id: r.status === "Quote" ? null : customerAccountId(r.customer_tai_organization_id),
     origin_city: r.from_city,
     origin_state: r.from_state,
     dest_city: r.to_city,
