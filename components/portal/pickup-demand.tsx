@@ -32,7 +32,7 @@ export function TopPickupOrigins() {
           <h3 id="top-pickup-origins" className="text-xl font-semibold tracking-tight">Top pickup origins</h3>
           <p className="mt-1 text-sm text-muted-foreground">Five Nines booked pickups{data && <> · {dateLabel.formatRange(new Date(data.days[0] + "T00:00:00Z"), new Date(data.days[6] + "T00:00:00Z"))}</>}</p>
         </div>
-        <Link href="/portal/customer#pickup-demand-title" className="text-sm font-semibold text-blue-800 underline underline-offset-4">View full pickup table</Link>
+        <Link href="/portal#pickup-demand-title" className="text-sm font-semibold text-blue-800 underline underline-offset-4">View full pickup table</Link>
       </div>
       {error && <p role="status" className="mt-4 text-sm">{data ? "Showing the last available update." : "Pickup demand is temporarily unavailable."}</p>}
       {!data && !error && <p role="status" className="mt-4 text-sm">Loading booked pickups…</p>}

@@ -1,27 +1,31 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { ArrowLeft, Clock, ExternalLink, MapPin, Navigation, Radio } from "lucide-react"
+import { SiteHeader } from "@/components/site-header"
+import { SiteFooter } from "@/components/site-footer"
 import { PortalSignIn } from "@/components/portal/portal-access"
+import { Badge } from "@/components/portal/workspace-ui"
 import { PortalProblem } from "@/lib/portal-contract"
 import { portalIdentity, requireProfile } from "@/lib/portal-service"
 import { carrierTrackingShipment, customerShipment } from "@/lib/portal-shipments"
 import { allowPortalTaiRead } from "@/lib/portal-tai-read-limit"
 
 async function driverTrackingStatus(loadNumber: string, userId: string) {
-  const unavailable = "TAI tracking is temporarily unavailable."
+  const unavailable = "Live tracking is temporarily unavailable."
   const key = process.env.TAI_API_KEY?.trim()
   if (!key) return unavailable
-  if (!allowPortalTaiRead(userId)) return "Please wait a minute before checking TAI tracking again."
+  if (!allowPortalTaiRead(userId)) return "Please wait a minute before checking live tracking again."
   try {
     const url = new URL("/PublicApi/DriverTracking/v2/" + encodeURIComponent(loadNumber),
       process.env.TAI_BASE_URL || "https://primaryfreightllc.taicloud.net")
     const response = await fetch(url, { headers: { "x-api-key": key, Accept: "application/json" },
       redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000) })
-    if (response.status === 404) return "TAI has no driver-tracking session for this load yet."
+    if (response.status === 404) return "No live driver-tracking session is active for this load yet."
     if (!response.ok) return unavailable
     const data = await response.json()
     const labels: Record<string, string> = { Active: "Active", Completed: "Completed", Canceled: "Canceled", UpdateNow: "Update requested" }
     const status = Object.hasOwn(labels, data?.generalStatus) ? labels[data.generalStatus] : null
-    return status ? "TAI driver tracking: " + status : "TAI has a driver-tracking session for this load."
+    return status ? "Live driver tracking: " + status : "A live driver-tracking session is active for this load."
   } catch {
     return unavailable
   }
@@ -38,24 +42,135 @@ export async function ShipmentTracking({ role, id }: { role: "customer" | "carri
     shipment = role === "carrier" ? await carrierTrackingShipment(user, profile, id) : await customerShipment(profile, id)
   } catch (error) {
     if (error instanceof PortalProblem && error.status === 401)
-      return <main className="mx-auto max-w-xl px-5 py-12"><PortalSignIn role={role} trackingId={id} /></main>
+      return (
+        <>
+          <SiteHeader />
+          <main className="border-t border-border bg-grid-technical">
+            <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
+              <PortalSignIn role={role} trackingId={id} />
+            </div>
+          </main>
+          <SiteFooter />
+        </>
+      )
     if (error instanceof PortalProblem && [403, 404].includes(error.status)) notFound()
     throw error
   }
   const providerUrl = /^https:\/\//i.test(shipment.tracking || "") ? shipment.tracking : null
   const driverStatus = providerUrl || !shipment.shipment_id ? null : await driverTrackingStatus(String(shipment.shipment_id), userId)
   const location = shipment.current_location?.trim()
-  return <main className="mx-auto max-w-2xl px-5 py-12">
-    <Link className="text-sm text-blue-800 underline" href={role === "carrier" ? "/portal" : "/portal/customer"}>Back to {role} portal</Link>
-    <h1 className="mt-6 text-3xl font-semibold">Tracking · Load {shipment.shipment_id}</h1>
-    <p className="mt-2 text-slate-600">{[shipment.from_city, shipment.from_state].filter(Boolean).join(", ")} → {[shipment.to_city, shipment.to_state].filter(Boolean).join(", ")}</p>
-    <section className="mt-6 space-y-3 rounded-lg border border-slate-200 p-5">
-      <p>Shipment status: <strong>{shipment.status || "Unknown"}</strong></p>
-      <p>{location ? "Last reported location: " + location : "No location update has been reported yet."}</p>
-      {location && shipment.location_updated_at && <p>Location updated: {new Date(shipment.location_updated_at).toLocaleString("en-US", { timeZone: "America/Chicago", timeZoneName: "short" })}</p>}
-      {providerUrl ? <a href={providerUrl} target="_blank" rel="noreferrer" className="text-blue-800 underline">Open carrier tracking</a>
-        : shipment.tracking && <p>{shipment.tracking}</p>}
-      {driverStatus && <p>{driverStatus}</p>}
-    </section>
-  </main>
+  const origin = [shipment.from_city, shipment.from_state].filter(Boolean).join(", ") || "Origin pending"
+  const destination = [shipment.to_city, shipment.to_state].filter(Boolean).join(", ") || "Destination pending"
+
+  return (
+    <>
+      <SiteHeader />
+      <main className="min-h-[70vh] border-t border-border bg-grid-technical">
+        <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
+          <Link
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#1768b2] underline-offset-4 hover:underline"
+            href={role === "carrier" ? "/portal" : "/portal/customer"}
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Back to {role === "carrier" ? "Carrier Portal" : "Shipper Portal"}
+          </Link>
+
+          <article className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+            <header className="bg-[#12345a] px-6 py-6 text-white sm:px-7">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-blue-200">
+                    Load tracking
+                  </p>
+                  <h1 className="mt-1.5 text-2xl font-semibold tracking-tight sm:text-3xl">
+                    Load {shipment.shipment_id}
+                  </h1>
+                  <p className="mt-1.5 text-sm text-blue-100">
+                    {origin} → {destination}
+                  </p>
+                </div>
+                <Badge value={shipment.status || "Unknown"} />
+              </div>
+            </header>
+
+            <div className="p-6 sm:p-7">
+              <dl className="grid gap-5 sm:grid-cols-2">
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                  <dt className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-slate-500">
+                    <Navigation className="size-3.5 text-[#1768b2]" aria-hidden="true" />
+                    Shipment status
+                  </dt>
+                  <dd className="mt-2 text-base font-semibold text-[#12345a]">
+                    {shipment.status || "Unknown"}
+                  </dd>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+                  <dt className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-slate-500">
+                    <MapPin className="size-3.5 text-[#1768b2]" aria-hidden="true" />
+                    Last reported location
+                  </dt>
+                  <dd className="mt-2 text-base font-semibold text-[#12345a]">
+                    {location || "No location update has been reported yet."}
+                  </dd>
+                  {location && shipment.location_updated_at ? (
+                    <p className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500">
+                      <Clock className="size-3.5" aria-hidden="true" />
+                      Updated{" "}
+                      {new Date(shipment.location_updated_at).toLocaleString("en-US", {
+                        timeZone: "America/Chicago",
+                        timeZoneName: "short",
+                      })}
+                    </p>
+                  ) : null}
+                </div>
+
+                {driverStatus || (!providerUrl && shipment.tracking) ? (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:col-span-2">
+                    <dt className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-slate-500">
+                      <Radio className="size-3.5 text-[#1768b2]" aria-hidden="true" />
+                      Live driver tracking
+                    </dt>
+                    <dd className="mt-2 space-y-1 text-sm leading-6 text-slate-700">
+                      {!providerUrl && shipment.tracking ? <p>{shipment.tracking}</p> : null}
+                      {driverStatus ? <p>{driverStatus}</p> : null}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+
+              {providerUrl ? (
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
+                  <p className="text-sm text-slate-600">
+                    Follow live carrier GPS progress via the external tracking link.
+                  </p>
+                  <a
+                    href={providerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#12345a] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#174e83]"
+                  >
+                    Open carrier tracking
+                    <ExternalLink className="size-4" aria-hidden="true" />
+                  </a>
+                </div>
+              ) : null}
+
+              <p className="mt-6 border-t border-slate-200 pt-4 text-xs leading-5 text-slate-500">
+                Need a live check call? Contact dispatch at{" "}
+                <a
+                  className="font-medium text-[#1768b2] underline underline-offset-4"
+                  href="mailto:dispatch@fivenineslogistics.com"
+                >
+                  dispatch@fivenineslogistics.com
+                </a>
+                .
+              </p>
+            </div>
+          </article>
+        </div>
+      </main>
+      <SiteFooter />
+    </>
+  )
 }

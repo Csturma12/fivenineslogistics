@@ -126,10 +126,18 @@ export default async function CarriersPage() {
               <p className="mt-4 text-pretty leading-relaxed text-muted-foreground">
                 {carrierPartners.body}
               </p>
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <Button
+                  render={<Link href="/portal" />}
+                  nativeButton={false}
+                  className="font-medium"
+                >
+                  Open Carrier Portal
+                </Button>
                 <Button
                   render={<Link href={`mailto:${site.onboardingEmail}`} />}
                   nativeButton={false}
+                  variant="outline"
                   className="font-medium"
                 >
                   <Mail className="size-4" data-icon="inline-start" />

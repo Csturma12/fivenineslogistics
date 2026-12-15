@@ -17,12 +17,14 @@ const portalLinks = [
   {
     href: "/portal/customer",
     label: "Shipper Portal",
-    sub: "Live freight, quotes & compliance docs",
+    badge: "Shippers",
+    sub: "Track shipments, quotes & compliance docs",
     kind: "shipper" as const,
   },
   {
     href: "/portal",
     label: "Carrier Portal",
+    badge: "Carriers",
     sub: "Highway setup, load board & lane bids",
     kind: "carrier" as const,
   },
@@ -82,14 +84,27 @@ export function SiteHeader() {
             </span>
           </span>
           <span className="utility-right">
-            <a href={site.phoneHref}>
-              24/7 Live Dispatch:{" "}
+            <a
+              href={site.phoneHref}
+              className="utility-phone-link"
+              aria-label={`24/7 Live Dispatch: ${site.phone}`}
+            >
+              <span className="utility-dispatch-label">24/7 Live Dispatch:</span>
               <span className="utility-phone">{site.phone}</span>
               <ArrowUpRight size={13} aria-hidden="true" />
             </a>
-            <a href={`mailto:${site.dispatchEmail}`} className="utility-signin">
+            <a href={`mailto:${site.dispatchEmail}`} className="utility-email">
               {site.dispatchEmail}
             </a>
+            <span className="utility-portals" aria-label="Portal quick links">
+              <Link href="/portal/customer" className="utility-signin">
+                Shipper Portal
+              </Link>
+              <span className="utility-portal-sep" aria-hidden="true">·</span>
+              <Link href="/portal" className="utility-signin utility-signin--secondary">
+                Carrier Portal
+              </Link>
+            </span>
           </span>
         </div>
       </div>
@@ -114,6 +129,8 @@ export function SiteHeader() {
             <button type="button" onClick={openApplication} className="desktop-nav__button">
               Work With Us
             </button>
+          </nav>
+          <div className="header-actions">
             <div
               ref={dropdownRef}
               className="portal-dropdown"
@@ -133,6 +150,7 @@ export function SiteHeader() {
                 aria-expanded={portalOpen}
                 aria-haspopup="menu"
                 onClick={() => {
+                  setOpen(false);
                   if (openedByHoverRef.current) {
                     openedByHoverRef.current = false;
                     setPortalOpen(true);
@@ -141,7 +159,8 @@ export function SiteHeader() {
                   setPortalOpen((prev) => !prev);
                 }}
               >
-                Control Tower Portal
+                <span className="brand-node" aria-hidden="true" />
+                Portal Sign In
                 <ChevronDown
                   size={15}
                   aria-hidden="true"
@@ -155,21 +174,27 @@ export function SiteHeader() {
               {portalOpen && (
                 <div
                   role="menu"
-                  aria-label="Control Tower Portal options"
+                  aria-label="Portal Sign In options"
                   className="portal-dropdown__menu"
                 >
+                  <p className="portal-dropdown__heading">Select your portal</p>
                   {portalLinks.map((item) => (
                     <Link
                       key={item.href}
                       href={item.href}
                       role="menuitem"
                       className="portal-dropdown__item"
+                      data-kind={item.kind}
                       onClick={() => {
                         openedByHoverRef.current = false;
                         setPortalOpen(false);
                       }}
                     >
-                      <span className="portal-dropdown__icon" aria-hidden="true">
+                      <span
+                        className="portal-dropdown__icon"
+                        data-kind={item.kind}
+                        aria-hidden="true"
+                      >
                         {item.kind === "shipper" ? (
                           <FiveNinesMark className="h-5 w-5" />
                         ) : (
@@ -177,9 +202,18 @@ export function SiteHeader() {
                         )}
                       </span>
                       <span className="portal-dropdown__body">
-                        <span className="portal-dropdown__title">
-                          {item.label}
-                          <ArrowUpRight size={14} aria-hidden="true" />
+                        <span className="portal-dropdown__title-row">
+                          <span className="portal-dropdown__title">
+                            {item.label}
+                          </span>
+                          <span className="portal-dropdown__badge" data-kind={item.kind}>
+                            {item.badge}
+                          </span>
+                          <ArrowUpRight
+                            size={14}
+                            className="portal-dropdown__arrow"
+                            aria-hidden="true"
+                          />
                         </span>
                         <span className="portal-dropdown__sub">{item.sub}</span>
                       </span>
@@ -188,8 +222,6 @@ export function SiteHeader() {
                 </div>
               )}
             </div>
-          </nav>
-          <div className="header-actions">
             <button
               type="button"
               onClick={openPanel}
@@ -203,7 +235,10 @@ export function SiteHeader() {
               aria-label={open ? "Close navigation" : "Open navigation"}
               aria-expanded={open}
               aria-controls="mobile-navigation"
-              onClick={() => setOpen(!open)}
+              onClick={() => {
+                setPortalOpen(false);
+                setOpen(!open);
+              }}
             >
               {open ? <X /> : <Menu />}
             </button>
@@ -215,6 +250,38 @@ export function SiteHeader() {
             className="mobile-nav"
             aria-label="Mobile navigation"
           >
+            <div className="mobile-nav__portals" aria-label="Portal Sign In">
+              {portalLinks.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setOpen(false)}
+                  className="mobile-nav__portal"
+                  data-kind={item.kind}
+                >
+                  <span className="mobile-nav__portal-top">
+                    <span
+                      className="portal-dropdown__icon portal-dropdown__icon--sm"
+                      data-kind={item.kind}
+                      aria-hidden="true"
+                    >
+                      {item.kind === "shipper" ? (
+                        <FiveNinesMark className="h-4 w-4" />
+                      ) : (
+                        <FiveNinesFlatbedMark className="h-4 w-4" />
+                      )}
+                    </span>
+                    <ArrowUpRight
+                      size={15}
+                      className="mobile-nav__portal-arrow"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span className="mobile-nav__portal-title">{item.label}</span>
+                  <span className="mobile-nav__portal-sub">{item.sub}</span>
+                </Link>
+              ))}
+            </div>
             {links.map((link) => (
               <Link
                 key={link.href}
@@ -236,24 +303,6 @@ export function SiteHeader() {
               Work With Us
               <ArrowUpRight size={18} aria-hidden="true" />
             </button>
-            {portalLinks.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setOpen(false)}
-                className="mobile-nav__portal"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  {item.kind === "shipper" ? (
-                    <FiveNinesMark className="h-4 w-4 text-primary" />
-                  ) : (
-                    <FiveNinesFlatbedMark className="h-4 w-4 text-primary" />
-                  )}
-                  <span>Control Tower · {item.label}</span>
-                </span>
-                <ArrowUpRight size={18} aria-hidden="true" />
-              </Link>
-            ))}
             <a href={site.phoneHref} onClick={() => setOpen(false)}>
               24/7 Live Dispatch: {site.phone}
               <ArrowUpRight size={18} aria-hidden="true" />

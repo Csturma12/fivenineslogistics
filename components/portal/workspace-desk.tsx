@@ -1,5 +1,7 @@
 "use client";
-import type { Workspace } from "@/lib/portal-contract";
+import { useMemo, useState } from "react";
+import { Download, Search } from "lucide-react";
+import type { PortalLoadDoc, Workspace } from "@/lib/portal-contract";
 import { DOCUMENT_KINDS } from "@/lib/portal-contract";
 import {
   Badge,
@@ -41,8 +43,9 @@ export function WorkspaceDesk({
     return (
       <Panel eyebrow="Carrier & customer access" title="Setup reviews">
         <p className="mb-5 text-sm text-slate-600">
-          Verify documents and identity before approving. Customer TAI IDs must
-          come from your trusted customer record, never from signup details.
+          Verify documents and identity before approving. Customer IDs (TAI
+          Organization ID or directory ID) must come from your trusted customer
+          record, never from signup details.
         </p>
         <div className="space-y-4">
           {data.profiles?.map((p) => {
@@ -162,12 +165,17 @@ export function WorkspaceDesk({
                         </select>
                       </label>
                     ) : (
-                      <Field
-                        label="Verified TAI customer account ID"
-                        name="accountId"
-                        value={p.customer_account_id || ""}
-                        maxLength={120}
-                      />
+                      <div>
+                        <Field
+                          label="Verified customer account ID"
+                          name="accountId"
+                          value={p.customer_account_id || ""}
+                          maxLength={120}
+                        />
+                        <p className="mt-1.5 text-xs leading-5 text-slate-500">
+                          Accepts either the TAI Organization ID or customer directory ID from your trusted customer record.
+                        </p>
+                      </div>
                     )}
                     <label className="text-sm">
                       Review outcome
@@ -368,6 +376,13 @@ export function WorkspaceDesk({
         ) : null}
       </Panel>
     );
+  if (tab === "Load documents")
+    return (
+      <LoadDocumentsTab
+        docs={data.loadDocuments ?? []}
+        companyFor={company}
+      />
+    );
   return (
     <div className="grid items-start gap-6 lg:grid-cols-2">
       <Panel title="Company documents">
@@ -408,5 +423,151 @@ export function WorkspaceDesk({
         ) : null}
       </Panel>
     </div>
+  );
+}
+
+function LoadDocumentsTab({
+  docs,
+  companyFor,
+}: {
+  docs: PortalLoadDoc[];
+  companyFor: (id?: string) => string;
+}) {
+  const [kindFilter, setKindFilter] = useState<"all" | "pod" | "invoice">("all");
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return docs.filter((doc) => {
+      if (kindFilter !== "all" && doc.kind !== kindFilter) return false;
+      if (!q) return true;
+      const carrier = (doc.company || companyFor(doc.user_id)).toLowerCase();
+      return (
+        doc.load_number.toLowerCase().includes(q) ||
+        doc.name.toLowerCase().includes(q) ||
+        carrier.includes(q)
+      );
+    });
+  }, [docs, kindFilter, query, companyFor]);
+
+  const podCount = docs.filter((d) => d.kind === "pod").length;
+  const invoiceCount = docs.filter((d) => d.kind === "invoice").length;
+
+  return (
+    <Panel eyebrow="Carrier paperwork" title="Load documents">
+      <p className="mb-5 text-sm leading-6 text-slate-600">
+        PODs and carrier invoices uploaded through the Carrier Portal. Downloads
+        use short-lived private links.
+      </p>
+      {docs.length ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter load documents by type">
+              {([
+                ["all", `All (${docs.length})`],
+                ["pod", `POD (${podCount})`],
+                ["invoice", `Invoice (${invoiceCount})`],
+              ] as const).map(([value, labelText]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={kindFilter === value}
+                  onClick={() => setKindFilter(value)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium ring-1 ring-inset transition ${
+                    kindFilter === value
+                      ? "bg-[#14365b] text-white ring-[#14365b]"
+                      : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  {labelText}
+                </button>
+              ))}
+            </div>
+            <label className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-2.5 size-3.5 text-slate-400" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Filter load documents"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search load #, carrier, file…"
+                className="h-9 w-64 rounded-md border border-slate-300 bg-white pl-8 pr-3 text-sm text-slate-900 focus:outline-2 focus:outline-blue-500"
+              />
+            </label>
+          </div>
+
+          {filtered.length ? (
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+                <thead className="bg-slate-100 text-xs uppercase tracking-wider text-slate-600">
+                  <tr>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Load #</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Type</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Carrier</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">File</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Uploaded</th>
+                    <th scope="col" className="px-4 py-2.5 text-right font-medium">Download</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {filtered.map((doc) => {
+                    const carrierName = doc.company || companyFor(doc.user_id);
+                    const uploaded = doc.created_at
+                      ? new Date(doc.created_at).toLocaleString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })
+                      : "—";
+                    return (
+                      <tr key={doc.id} className="hover:bg-blue-50/40">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-semibold text-blue-700">
+                          {doc.load_number}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase ${
+                              doc.kind === "pod"
+                                ? "bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200"
+                                : "bg-blue-50 text-blue-800 ring-1 ring-inset ring-blue-200"
+                            }`}
+                          >
+                            {doc.kind === "pod" ? "POD" : "Invoice"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-medium text-slate-800">{carrierName}</td>
+                        <td className="max-w-xs truncate px-4 py-3 text-slate-600" title={doc.name}>
+                          {doc.name}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-slate-500">
+                          {uploaded}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right">
+                          <a
+                            href={`/api/portal/documents?loadDoc=${doc.id}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-[#14365b] hover:bg-slate-50"
+                          >
+                            <Download className="size-3.5" aria-hidden="true" />
+                            Download
+                          </a>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty>No load documents match your filter.</Empty>
+          )}
+        </div>
+      ) : (
+        <Empty>No carrier load documents uploaded yet.</Empty>
+      )}
+    </Panel>
   );
 }

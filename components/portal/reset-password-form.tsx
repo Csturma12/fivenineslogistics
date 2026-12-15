@@ -81,13 +81,22 @@ export function ResetPasswordForm({ firstSignIn = false }: { firstSignIn?: boole
         <p className="text-sm leading-relaxed text-muted-foreground">
           The link may have expired or already been used. Request a new one from the sign-in page.
         </p>
-        <Link
-          href="/portal"
-          className="inline-flex min-h-11 w-fit items-center gap-2 rounded-lg bg-primary px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-primary-foreground transition-opacity hover:opacity-90"
-        >
-          Back to sign in
-          <ArrowRight className="size-3.5" aria-hidden="true" />
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href="/portal/customer"
+            className="inline-flex min-h-11 w-fit items-center gap-2 rounded-lg bg-primary px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            Shipper Portal
+            <ArrowRight className="size-3.5" aria-hidden="true" />
+          </Link>
+          <Link
+            href="/portal"
+            className="inline-flex min-h-11 w-fit items-center gap-2 rounded-lg border border-border bg-background px-4 py-2.5 font-mono text-xs uppercase tracking-wider text-foreground transition-colors hover:bg-secondary"
+          >
+            Carrier Portal
+            <ArrowRight className="size-3.5" aria-hidden="true" />
+          </Link>
+        </div>
       </div>
     )
   }

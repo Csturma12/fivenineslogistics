@@ -112,6 +112,18 @@ export default function Page() {
                 <ArrowRight size={17} aria-hidden="true" />
               </a>
             </div>
+            <div className="hero-portals" aria-label="Partner portal sign in">
+              <span className="hero-portals__label">Existing partner?</span>
+              <Link href="/portal/customer" className="hero-portals__link">
+                Shipper Portal <span className="hero-portals__hint">(Track &amp; Docs)</span>
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
+              <span className="hero-portals__sep" aria-hidden="true">·</span>
+              <Link href="/portal" className="hero-portals__link">
+                Carrier Portal <span className="hero-portals__hint">(Loads &amp; Setup)</span>
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
             <ul className="hero-trust" aria-label="Operating credentials">
               {heroTrust.map((item) => (
                 <li key={item}>{item}</li>
@@ -402,10 +414,17 @@ export default function Page() {
             <strong>Good carriers. Strong relationships.</strong> Run with Five
             Nines.
           </span>
-          <Link href="/carriers" className="text-link">
-            Join our carrier network
-            <ArrowRight size={18} aria-hidden="true" />
-          </Link>
+          <div className="carrier-strip__actions">
+            <Link href="/portal" className="text-link">
+              Carrier Portal
+              <ArrowUpRight size={17} aria-hidden="true" />
+            </Link>
+            <span className="carrier-strip__sep" aria-hidden="true">·</span>
+            <Link href="/carriers" className="text-link">
+              Join our carrier network
+              <ArrowRight size={18} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </main>
       <SiteFooter />

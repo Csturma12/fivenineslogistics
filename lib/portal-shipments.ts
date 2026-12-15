@@ -156,16 +156,22 @@ export async function carrierOwnsLoad(carriers: string[], loadNumber: string) {
   return (count ?? 0) > 0
 }
 
-export async function queryShipments(scope: ShipmentScope, query: ShipmentQuery) {
+export async function queryShipments(
+  scope: ShipmentScope,
+  query: ShipmentQuery,
+  client = createLoadsAdminClient(),
+) {
   const includeCustomer = scope.kind !== "carrier"
   const columns = includeCustomer ? `${BASE_COLUMNS}, customer_name, tracking, location_updated_at` : BASE_COLUMNS
-  let q = createLoadsAdminClient()
+  let q = client
     .from("shipments")
     .select(columns)
     .order("ship_date", { ascending: false })
     .limit(1000)
 
-  if (scope.kind === "customer") q = q.eq("customer_tai_organization_id", scope.organizationId)
+  if (scope.kind === "customer") {
+    q = q.eq("customer_tai_organization_id", scope.organizationId).neq("status", "Quote")
+  }
   if (scope.kind === "all" && scope.customer) q = q.eq("customer_name", scope.customer)
   if (scope.kind === "carrier") q = q.in("carrier_name", scope.carriers)
   if (isIsoDate(query.from)) q = q.gte("ship_date", query.from)
@@ -198,17 +204,80 @@ export async function listCustomerNames() {
   ] as string[]
 }
 
+export type CustomerOrganizationRow = {
+  id: number | string | null
+  tai_organization_id: number | string | null
+  name?: string | null
+}
+
 /**
- * Resolve both numeric directory IDs and legacy names to the TAI organization
- * that owns the shipment. A missing or ambiguous mapping grants no access.
+ * Resolves a customer account identifier against candidate directory rows.
+ * For numeric IDs, prefers an exact `tai_organization_id` match before falling
+ * back to `customers.id`. Returns null when missing or ambiguous.
  */
-export async function resolveCustomerOrganization(accountId: string) {
+export function resolveCustomerOrganizationMatch(
+  accountId: string,
+  rows: CustomerOrganizationRow[],
+): string | null {
+  const id = accountId.trim()
+  if (!id || !rows.length) return null
+
+  const validOrg = (value: number | string | null | undefined) => {
+    const text = value == null ? "" : String(value).trim()
+    return text || null
+  }
+
+  if (/^\d+$/.test(id)) {
+    if (!/^\d{1,18}$/.test(id)) return null
+
+    const byTaiOrg = [
+      ...new Set(
+        rows
+          .map((row) => validOrg(row.tai_organization_id))
+          .filter((org): org is string => org === id),
+      ),
+    ]
+    if (byTaiOrg.length === 1) return byTaiOrg[0]
+    if (byTaiOrg.length > 1) return null
+
+    const byPk = rows.filter((row) => row.id != null && String(row.id).trim() === id)
+    if (byPk.length !== 1) return null
+    return validOrg(byPk[0].tai_organization_id)
+  }
+
+  const exact = rows.filter((row) => row.name === undefined || (row.name ?? "").trim() === id)
+  if (exact.length !== 1) return null
+  return validOrg(exact[0].tai_organization_id)
+}
+
+/**
+ * Resolve TAI organization IDs, numeric directory IDs, and legacy customer names
+ * to the TAI organization that owns the shipment. A missing or ambiguous mapping
+ * grants no access.
+ */
+export async function resolveCustomerOrganization(
+  accountId: string,
+  client = createLoadsAdminClient(),
+) {
   const id = accountId.trim()
   if (!id) return null
-  const query = createLoadsAdminClient().from("customers").select("tai_organization_id")
-  const { data, error } = await (/^\d+$/.test(id) ? query.eq("id", id) : query.eq("name", id)).maybeSingle()
+  if (/^\d+$/.test(id)) {
+    if (!/^\d{1,18}$/.test(id)) return null
+    const { data, error } = await client
+      .from("customers")
+      .select("id, tai_organization_id")
+      .or(`tai_organization_id.eq.${id},id.eq.${id}`)
+      .limit(10)
+    if (error) throw new Error(error.message)
+    return resolveCustomerOrganizationMatch(id, (data ?? []) as CustomerOrganizationRow[])
+  }
+  const { data, error } = await client
+    .from("customers")
+    .select("id, tai_organization_id, name")
+    .eq("name", id)
+    .limit(2)
   if (error) throw new Error(error.message)
-  return data?.tai_organization_id ? String(data.tai_organization_id) : null
+  return resolveCustomerOrganizationMatch(id, (data ?? []) as CustomerOrganizationRow[])
 }
 
 export async function customerShipment(profile: Profile, id: string) {
@@ -218,7 +287,11 @@ export async function customerShipment(profile: Profile, id: string) {
   const organizationId = await resolveCustomerOrganization(profile.customer_account_id)
   if (!organizationId) throw new PortalProblem("Unknown customer account.", 403)
   const { data, error } = await createLoadsAdminClient().from("shipments")
-    .select("id,shipment_id,customer_name,tai_attachments,status,tracking,current_location,location_updated_at,from_city,from_state,to_city,to_state").eq("id", id).eq("customer_tai_organization_id", organizationId).maybeSingle()
+    .select("id,shipment_id,customer_name,tai_attachments,status,tracking,current_location,location_updated_at,from_city,from_state,to_city,to_state")
+    .eq("id", id)
+    .eq("customer_tai_organization_id", organizationId)
+    .neq("status", "Quote")
+    .maybeSingle()
   if (error) throw new Error(error.message)
   if (!data) throw new PortalProblem("Shipment not found.", 404)
   return data

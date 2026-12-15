@@ -198,6 +198,16 @@ export default function RequestDocumentsPage() {
                   <ArrowRight className="size-4" data-icon="inline-end" />
                 </RequestCapacityButton>
                 <Button
+                  render={<Link href="/portal/customer" />}
+                  nativeButton={false}
+                  size="lg"
+                  variant="outline"
+                  className="font-medium"
+                >
+                  Open Shipper Portal
+                  <ArrowRight className="size-4" data-icon="inline-end" />
+                </Button>
+                <Button
                   render={<Link href={`mailto:${site.dispatchEmail}`} />}
                   nativeButton={false}
                   size="lg"
