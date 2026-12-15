@@ -5,13 +5,18 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const cwd = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
-assert.ok(args.every(arg => arg === '--webpack'), 'Only the optional --webpack build flag is supported.');
+assert.ok(args.every(arg => ['--webpack', '--carrier-loads'].includes(arg)), 'Only the optional --webpack build flag is supported.');
 const calls = [];
+let profileFixture = null;
+let documentFixtures = [];
 const user = { id: '11111111-1111-4111-8111-111111111111', aud: 'authenticated', role: 'authenticated', created_at: '2026-01-01T00:00:00Z', email_confirmed_at: '2026-01-01T00:00:00Z', app_metadata: {}, user_metadata: {}, is_anonymous: false };
 const users = {
     company: { ...user, email: 'Chris@ShipFiveNines.COM' },
+    tester: { ...user, email: 'sturma@blbxcritical.com' },
     colleague: { ...user, email: 'dispatch@shipfivenines.com', app_metadata: { owner: true, email: 'chris@shipfivenines.com' } },
     external: { ...user, email: 'outsider@example.test', app_metadata: { staff: true, role: 'staff' }, user_metadata: { staff: true, email: 'chris@shipfivenines.com' } },
+    linkedCarrier: { ...user, email: "secondary@example.test", app_metadata: { portal_carrier_id: 22 } },
+    legacyDomain: { ...user, email: 'staff@primarycompanies.com' },
     unconfirmed: { ...user, email: 'chris@shipfivenines.com', email_confirmed_at: null },
     anonymous: { ...user, email: 'chris@shipfivenines.com', is_anonymous: true }
 };
@@ -35,17 +40,36 @@ const stub = http.createServer((req, res) => {
         }
         return res.end(JSON.stringify(users[kind]));
     }
-    if (req.method === 'POST' && url.pathname.startsWith('/storage/v1/object/upload/sign/fn-private-documents/company/')) {
+    if (url.pathname === '/rest/v1/carriers') {
+        return res.end(JSON.stringify(url.searchParams.get('id') === 'eq.22' ? [{ name: 'Fixture Carrier' }] : []));
+    }
+    if (url.pathname === '/rest/v1/shipments') {
+        const assigned = url.searchParams.get('carrier_name') === 'in.(Fixture Carrier)';
+        const loadFilter = url.searchParams.get('shipment_id');
+        const records = ['100', '100-2'].filter(n => assigned && (!loadFilter || loadFilter === 'eq.' + n));
+        res.setHeader('Content-Range', records.length ? '0-' + (records.length - 1) + '/' + records.length : '*/0');
+        return res.end(JSON.stringify(records.map((shipment_id, i) => ({ id: i + 1, shipment_id, status: 'Committed', carrier_name: 'Fixture Carrier' }))));
+    }
+    const signBase = '/storage/v1/object/upload/sign/fn-private-documents/';
+    if (req.method === 'POST' && (url.pathname.startsWith(signBase + 'company/') || url.pathname.startsWith(signBase + user.id + '/'))) {
         calls.push({ type: 'storage-sign', method: req.method, path: url.pathname });
         // This fake response only issues a token. No document bytes or rows are created.
         return res.end(JSON.stringify({ url: `${url.pathname.replace('/storage/v1', '')}?token=synthetic-upload-only` }));
     }
-    calls.push({ type: 'data', method: req.method, path: url.pathname });
+    calls.push({ type: 'data', method: req.method, path: url.pathname, query: url.search });
     if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.statusCode = 500;
         return res.end('{"message":"Unexpected write"}');
     }
     if (url.pathname.startsWith('/rest/v1/')) {
+        if (url.pathname === '/rest/v1/fn_profiles' && profileFixture) {
+            assert.equal(url.searchParams.get('user_id'), `eq.${user.id}`);
+            res.setHeader('Content-Range', '0-0/1');
+            return res.end(JSON.stringify([profileFixture]));
+        }
+        if (url.pathname === '/rest/v1/fn_documents' && documentFixtures.length) {
+            return res.end(JSON.stringify(documentFixtures));
+        }
         res.setHeader('Content-Range', '*/0');
         return res.end('[]');
     }
@@ -72,8 +96,12 @@ async function stopChild(child) {
         // Build and runtime use the same local Auth endpoint because Next inlines
         // NEXT_PUBLIC variables during the build. Do not reuse a hosted build.
         const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${supabasePort}`, NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon-key-for-local-smoke', SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-key-for-local-smoke' };
+        env.LOADS_SUPABASE_URL = env.NEXT_PUBLIC_SUPABASE_URL;
+        env.LOADS_SUPABASE_SERVICE_ROLE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
+        if (process.env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES)
+            env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES = process.env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES;
         console.log(`Building production app with synthetic Auth settings${args.includes('--webpack') ? ' (webpack)' : ''}...`);
-        child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'build', ...args], { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        child = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'build', ...args.filter(arg => arg === '--webpack')], { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
         child.stdout.on('data', x => logs += x);
         child.stderr.on('data', x => logs += x);
         let buildTimer;
@@ -122,6 +150,52 @@ async function stopChild(child) {
         }
         assert.ok(ready, 'server ready');
         async function request(url, kind, body, spoof = false) { const r = await fetch(origin + url, { method: body ? 'POST' : 'GET', redirect: 'manual', headers: { ...(kind ? { Cookie: cookie(kind, spoof) + '; sb-127-auth-token-code-verifier=base64-' + encode('synthetic-pkce-verifier-for-local-only-smoke') } : {}), ...(body ? { Origin: origin, 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10000) }); return { status: r.status, text: await r.text(), location: r.headers.get('location') }; }
+        async function checkCarrierActions() {
+            profileFixture = { user_id: user.id, role: 'carrier', status: 'approved', highway_status: 'verified' };
+            const post = (kind, load, path) => request('/api/portal/documents', 'linkedCarrier',
+                { action: path ? 'record' : 'sign', name: 'delivery.pdf', kind, load, path });
+            const list = await request('/api/portal/shipments', 'linkedCarrier');
+            assert.equal(list.status, 200, list.text);
+            assert.deepEqual(JSON.parse(list.text).shipments.map(s => s.loadNumber), ['100', '100-2']);
+            for (const load of ['100', '100-2']) {
+                for (const kind of ['pod', 'invoice']) {
+                    const signed = await post(kind, load);
+                    assert.equal(signed.status, 200, signed.text);
+                    const path = JSON.parse(signed.text).path;
+                    assert.equal((await post(kind, load === '100' ? '100-2' : '100', path)).status, 400);
+                    assert.equal((await post(kind === 'pod' ? 'invoice' : 'pod', load, path)).status, 400);
+                }
+            }
+            assert.equal((await post('pod', '999')).status, 403);
+            profileFixture.highway_status = 'awaiting_invitation';
+            assert.equal((await post('pod', '100')).status, 403);
+            profileFixture.highway_status = 'verified';
+            for (const status of ['draft', 'suspended']) {
+                profileFixture.status = status;
+                assert.equal((await post('pod', '100')).status, 403);
+            }
+            profileFixture = null;
+            console.log('PASS linked carrier assigned loads, both document kinds, exact path binding and setup gates');
+        }
+        if (args.includes('--carrier-loads')) {
+            await checkCarrierActions();
+            return;
+        }
+        for (const [file, heading] of [['privacy.html', 'Privacy Policy'], ['terms.html', 'Terms of Service'], ['support.html', 'Support']]) {
+            const policy = await request(`/toolkit/${file}`);
+            assert.equal(policy.status, 200, file);
+            assert.ok(policy.text.includes(`<h1>${heading}</h1>`), file);
+            assert.match(policy.text, /Five Nines Logistics LLC/);
+            assert.match(policy.text, /chris@shipfivenines\.com/);
+            assert.doesNotMatch(policy.text, /<script\b|<form\b|DRAFT FOR REVIEW|Unpublished review|Review packet|href="index\.html"/i);
+            for (const [, href] of policy.text.matchAll(/href="([^"]+)"/g)) {
+                if (href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('https:')) continue;
+                assert.ok(['privacy.html', 'terms.html', 'support.html', 'styles.css'].includes(href), `${file}: unexpected relative link ${href}`);
+                assert.equal((await request(`/toolkit/${href}`)).status, 200, `${file}: ${href}`);
+            }
+        }
+        assert.equal(calls.filter(x => x.type === 'data').length, 0, 'public policy pages must not query portal data');
+        console.log('PASS three public Toolkit pages => 200 without login; navigation/CSS links resolve; no scripts/forms or portal data reads');
         for (const kind of [null, 'unconfirmed', 'anonymous']) {
             const r = await request('/agent-desk', kind);
             assert.equal(r.status, 200);
@@ -156,7 +230,7 @@ async function stopChild(child) {
             assert.match(sample.text, view === 'customer' ? /Customer portal/ : /Carrier portal/);
             assert.doesNotMatch(sample.text, /\/api\/portal\/documents\?id=/);
             if (view === 'setup') {
-                assert.match(sample.text, /onboarding@shipfivenines\.com/);
+                assert.match(sample.text, /dispatch@fivenineslogistics\.com/);
                 assert.match(sample.text, /awaiting_invitation/);
             }
         }
@@ -187,7 +261,7 @@ async function stopChild(child) {
         const beforeRegistration = calls.length;
         const signup = await request('/api/portal/register', null, { role: 'staff', email: 'outsider@example.test', password: 'SyntheticPasswordOnly123!', fullName: 'Synthetic smoke' });
         assert.equal(signup.status, 400, signup.text);
-        assert.match(signup.text, /@shipfivenines\.com/);
+        assert.match(signup.text, /approved team email/);
         assert.equal(calls.length, beforeRegistration);
         console.log('PASS external-domain staff registration => 400; zero Auth/admin/data calls');
         const company = await request('/agent-desk', 'company');
@@ -203,6 +277,14 @@ async function stopChild(child) {
         assert.equal(desk.status, 200, desk.text);
         assert.equal(JSON.parse(desk.text).staff, true);
         console.log('PASS confirmed mixed-case company desk GET => 200 staff:true');
+        const testerPage = await request('/agent-desk', 'tester');
+        assert.equal(testerPage.status, 200);
+        assert.match(testerPage.text, /Portal review desk/);
+        assert.doesNotMatch(testerPage.text, /href="\/portal\/test"/);
+        const testerDesk = await request('/api/portal/workspace?desk=1', 'tester');
+        assert.equal(testerDesk.status, 200, testerDesk.text);
+        assert.equal(JSON.parse(testerDesk.text).staff, true);
+        console.log('PASS confirmed exact testing email => agent desk page and API staff:true');
         const signed = await request('/api/portal/documents', 'company', { action: 'sign', kind: 'company', name: 'synthetic.pdf', size: 50, title: 'Synthetic only' });
         assert.equal(signed.status, 200, signed.text);
         const signedBody = JSON.parse(signed.text);
@@ -214,12 +296,12 @@ async function stopChild(child) {
         assert.equal(ordinary.status, 200, ordinary.text);
         assert.equal(JSON.parse(ordinary.text).staff, false);
         console.log('PASS external ordinary portal GET => 200 staff:false');
-        for (const kind of ['company', 'external']) {
+        for (const kind of ['company', 'tester', 'external']) {
             const home = await request('/portal/home', kind);
             assert.ok([307, 308].includes(home.status), home.text);
             const target = new URL(home.location, origin);
             assert.equal(target.origin, origin);
-            assert.equal(target.pathname, kind === 'company' ? '/agent-desk' : '/portal');
+            assert.equal(target.pathname, kind === 'external' ? '/portal' : '/agent-desk');
             console.log(`PASS ${kind} /portal/home => ${target.pathname}`);
         }
         for (const route of ['confirm', 'callback']) {
@@ -234,8 +316,67 @@ async function stopChild(child) {
             assert.equal(target.origin, origin, 'auth success redirect must stay same-origin');
             console.log(`PASS ${route} success + attacker next => same-origin ${target.pathname}`);
         }
+        // Exercise actual profile-backed branches, not just the empty-profile
+        // response. The fixture is local; the network guard blocks live services.
+        for (const profileRole of ['carrier', 'customer']) {
+            profileFixture = { user_id: user.id, email: 'fixture@example.test', company: 'Fictional fixture', role: profileRole, status: 'draft', highway_status: 'awaiting_invitation', customer_account_id: null, details: {}, review_note: '', version: 1 };
+            for (const kind of ['company', 'external', 'legacyDomain']) {
+                for (const requestedRole of ['carrier', 'customer', 'staff', '']) {
+                    const workspace = await request(`/api/portal/workspace?role=${requestedRole}`, kind, undefined, true);
+                    assert.equal(workspace.status, 200, workspace.text);
+                    const body = JSON.parse(workspace.text);
+                    const expectedRole = kind === 'company' && ['carrier', 'customer'].includes(requestedRole) ? requestedRole : profileRole;
+                    assert.equal(body.staff, kind === 'company');
+                    assert.equal(Object.hasOwn(body, 'historyLoads'), expectedRole === 'carrier', `${kind}: ${profileRole} profile, ${requestedRole} query`);
+                }
+                const otherPortal = profileRole === 'carrier' ? '/portal/customer' : '/portal';
+                const entry = await request(otherPortal, kind, undefined, true);
+                if (kind === 'company') {
+                    assert.equal(entry.status, 200, entry.text);
+                } else {
+                    assert.ok([307, 308].includes(entry.status), entry.text);
+                    assert.equal(new URL(entry.location, origin).pathname, profileRole === 'carrier' ? '/portal' : '/portal/customer');
+                }
+            }
+            console.log(`PASS ${profileRole} profile: only verified company staff may switch view; external and legacy domains retain persisted role`);
+        }
+        const loadReads = () => calls.filter(x => x.path === '/rest/v1/fn_loads');
+        profileFixture = { ...profileFixture, role: 'carrier', status: 'approved', highway_status: 'awaiting_invitation' };
+        profileFixture.details = { contact: 'Fixture contact', phone: '555-0100', dot: '0000000', equipment: 'Flatbed', lanes: 'Texas', insurance_company: 'Fixture insurance', insurance_expiry: '2099-12-31', factoring: 'no', contract_ack: 'yes' };
+        const completeDocuments = ['packet', 'coi', 'w9'].map(kind => ({ id: kind, kind, user_id: user.id }));
+        documentFixtures = completeDocuments;
+        let reads = loadReads().length;
+        assert.equal((await request('/api/portal/workspace?role=customer', 'external')).status, 200);
+        assert.equal(loadReads().length, reads, 'unverified carrier cannot read available loads');
+        profileFixture.highway_status = 'verified';
+        documentFixtures = [];
+        assert.equal((await request('/api/portal/workspace', 'external')).status, 200);
+        assert.equal(loadReads().length, reads, 'missing carrier paperwork still blocks available loads');
+        documentFixtures = completeDocuments;
+        assert.equal((await request('/api/portal/workspace?role=customer', 'external')).status, 200);
+        assert.equal(loadReads().length, reads + 1, 'complete approved carrier reaches available-load gate');
+        assert.equal(new URLSearchParams(loadReads().at(-1).query).get('status'), 'eq.available');
+        // A staff view switch must never change the POST's persisted-role gate.
+        assert.equal((await request('/api/portal/workspace?role=customer', 'company', { action: 'customer_request', kind: 'load' })).status, 403);
+        profileFixture = { ...profileFixture, role: 'customer', customer_account_id: 'fictional-customer-account' };
+        reads = loadReads().length;
+        assert.equal((await request('/api/portal/workspace?role=carrier', 'external')).status, 200);
+        assert.equal(loadReads().length, reads + 1);
+        assert.equal(new URLSearchParams(loadReads().at(-1).query).get('customer_account_id'), 'eq.fictional-customer-account');
+        for (const action of ['submit', 'accept_counter']) {
+            assert.equal((await request('/api/portal/workspace?role=carrier', 'company', { action })).status, 403);
+        }
+        documentFixtures = [];
+        console.log('PASS valid approved-profile load gates and customer scoping; switched-view POSTs stay 403');
+        profileFixture = { ...profileFixture, status: 'suspended' };
+        for (const kind of ['company', 'external', 'legacyDomain']) {
+            assert.equal((await request('/api/portal/workspace?role=carrier', kind)).status, 403);
+        }
+        profileFixture = null;
+        console.log('PASS suspended profiles stay denied for staff and external users');
+        await checkCarrierActions();
         assert.equal(calls.filter(x => x.type === 'data' && !['GET', 'HEAD'].includes(x.method)).length, 0);
-        console.log(`SUCCESS final build: auth requests=${calls.filter(x => x.type === 'auth').length}; data reads=${calls.filter(x => x.type === 'data').length}; data writes=0; synthetic storage signatures=1; no real signup/email/upload attempts`);
+        console.log(`SUCCESS final build: auth requests=${calls.filter(x => x.type === 'auth').length}; data reads=${calls.filter(x => x.type === 'data').length}; data writes=0; synthetic storage signatures=${calls.filter(x => x.type === 'storage-sign').length}; no real signup/email/upload attempts`);
     }
     catch (e) {
         console.error(e.stack || e);

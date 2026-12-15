@@ -18,7 +18,7 @@ function user(overrides: Partial<User> = {}): User {
 }
 
 test("auth confirmation preserves the signup, recovery, and existing portal destinations", () => {
-  for (const path of ["/agent-desk", "/portal/reset-password", "/portal/home", "/portal", "/portal/customer", "/portal/carrier"])
+  for (const path of ["/agent-desk", "/portal/reset-password", "/portal/home", "/portal", "/portal/customer", "/portal/carrier", "/portal/carrier/track/123", "/portal/customer/track/123"])
     assert.equal(authRedirectPath(path), path);
 });
 
@@ -28,7 +28,7 @@ test("auth redirects reject external URL tricks and unrecognized paths", () => {
     "//outside.example", "/\\outside.example", "\\\\outside.example",
     "javascript:alert(1)", " /agent-desk", "/agent-desk\n", "/agent-desk\r\nLocation: https://outside.example",
     "%2f%2foutside.example", "/%2foutside.example", "/portal/../agent-desk",
-    "/agent-desk?next=https://outside.example", "/auth/confirm", "/unknown",
+    "/agent-desk?next=https://outside.example", "/auth/confirm", "/unknown", "/portal/carrier/track/123/other",
   ]) {
     const result = authRedirectPath(path);
     assert.equal(result, "/portal/home", String(path));
@@ -40,6 +40,11 @@ test("verified company accounts return to the desk after recovery without requir
   const identity = verifiedPortalIdentity(user());
   for (const profileRole of [undefined, null, "customer", "carrier"])
     assert.equal(portalHomeDestination(identity, profileRole), "/agent-desk");
+});
+
+test("verified testing email returns to the desk after recovery", () => {
+  const identity = verifiedPortalIdentity(user({ email: "sturma@blbxcritical.com" }));
+  assert.equal(portalHomeDestination(identity), "/agent-desk");
 });
 
 test("other verified users keep persisted customer/carrier routing ahead of metadata hints", () => {

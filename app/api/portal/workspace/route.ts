@@ -1,5 +1,7 @@
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { portalView } from "@/lib/portal-view";
+import { allPortalRowsAtVersion, carrierEligibilityKey, comparePickupDate, PORTAL_PAGE_SIZE } from "@/lib/portal-pages";
 import {
   carrierLoad,
   centralToday,
@@ -12,6 +14,7 @@ import {
   uuid,
   calendarDate,
   PortalProblem,
+  type PortalLoadDoc,
 } from "@/lib/portal-contract";
 import {
   failure,
@@ -22,20 +25,41 @@ import {
   result,
   sameOrigin,
 } from "@/lib/portal-service";
+import { syncOpenLoads, taiCarrierRates } from "@/lib/portal-load-sync";
+import { pickupWindow } from "@/lib/portal-load-window";
+import { isTaiTrailerType } from "@/lib/tai-equipment";
+import { publicOrigin } from "@/lib/public-origin";
+import { sendPortalEmail } from "@/lib/portal-mail";
+import { ContactProblem, parseCustomerInput, provisionCustomer, sendCustomerInvite } from "@/lib/portal-customer-contacts";
 
 export const dynamic = "force-dynamic";
 const LOAD_FIELDS =
   "id,status,origin_city,origin_state,dest_city,dest_state,pickup_date,delivery_date,equipment,weight_lbs,dimensions,auto_book,carrier_offer_usd";
 const DOCUMENT_FIELDS = "id,user_id,kind,name,created_at,included_kinds,reviewed_at";
+const LOAD_DOCUMENT_FIELDS = "id,user_id,load_number,kind,name,created_at";
 const DOCUMENT_CHECK_FIELDS = "id,kind,included_kinds,reviewed_at";
+const loadVersionToken = (scope: string, version: string, eligibility?: string) =>
+  JSON.stringify([scope, version, eligibility]);
+async function readLoadVersion(db: ReturnType<typeof createAdminClient>, scope: string) {
+  const state = result(
+    await db.from("fn_load_sync_state").select("version").eq("id", scope).maybeSingle(),
+  ) as { version: string | number } | null;
+  return state ? String(state.version) : "0";
+}
 export async function GET(request: Request) {
   try {
-    const { user, staff } = await portalIdentity()
-    const desk = new URL(request.url).searchParams.get("desk") === "1";
+    const { user, staff } = await portalIdentity();
+    const params = new URL(request.url).searchParams;
+    const desk = params.get("desk") === "1";
+    const requestedLoadVersion = params.get("loadsVersion");
     if (desk && !staff)
       throw new PortalProblem("Agent desk access required.", 403);
     const db = createAdminClient();
     const profile = await profileFor(user.id);
+    // Only verified staff may choose a view; other users keep their saved role.
+    const { role: viewRole } = portalView({
+      staff, profileRole: profile?.role, requestedRole: params.get("role"),
+    });
     const companyDocuments =
       result(
         await db.from("fn_company_documents").select("id,title").order("title"),
@@ -44,11 +68,14 @@ export async function GET(request: Request) {
       email: user.email,
       staff,
       profile,
+      linkedCarrier: profile?.role === "carrier" && profile.highway_status === "verified" &&
+        Number.isSafeInteger(user.app_metadata?.portal_carrier_id) && user.app_metadata.portal_carrier_id > 0,
       hint: user.app_metadata?.role || "",
       company: user.app_metadata?.company || "",
       companyDocuments,
       highwayUrl: safeHighwayUrl(process.env.HIGHWAY_SETUP_URL),
       documents: [],
+      loadDocuments: [] as PortalLoadDoc[],
       loads: [],
       bids: [],
       requests: [],
@@ -58,11 +85,13 @@ export async function GET(request: Request) {
       const [
         profiles,
         documents,
+        loadDocuments,
         bids,
         bookings,
         requests,
         notifications,
         loads,
+        customerContacts,
       ] = await Promise.all([
         db
           .from("fn_profiles")
@@ -74,6 +103,11 @@ export async function GET(request: Request) {
           .select(DOCUMENT_FIELDS)
           .order("created_at", { ascending: false })
           .limit(1000),
+        db
+          .from("fn_load_documents")
+          .select(`${LOAD_DOCUMENT_FIELDS},fn_profiles(company)`)
+          .order("created_at", { ascending: false })
+          .limit(50),
         db
           .from("fn_bids")
           .select("*")
@@ -100,17 +134,49 @@ export async function GET(request: Request) {
           .select(`${LOAD_FIELDS},external_id`)
           .order("updated_at", { ascending: false })
           .limit(200),
+        db
+          .from("fn_profiles")
+          .select("user_id,email,role,company,details,status,customer_account_id,version,updated_at")
+          .eq("role", "customer")
+          .order("company")
+          .limit(5000),
       ]);
+      const profileList = (result(profiles) || []) as Array<{ user_id: string; company?: string }>;
+      const companyByUser = new Map(profileList.map((p) => [p.user_id, p.company || ""]));
+      const rawLoadDocs = (result(loadDocuments) || []) as Array<{
+        id: string;
+        user_id: string;
+        load_number: string;
+        kind: "pod" | "invoice";
+        name: string;
+        created_at: string;
+        fn_profiles?: { company?: string | null } | Array<{ company?: string | null }> | null;
+      }>;
+      const formattedLoadDocuments: PortalLoadDoc[] = rawLoadDocs.map((doc) => {
+        const joined = Array.isArray(doc.fn_profiles) ? doc.fn_profiles[0] : doc.fn_profiles;
+        const company = joined?.company?.trim() || companyByUser.get(doc.user_id)?.trim() || "";
+        return {
+          id: doc.id,
+          user_id: doc.user_id,
+          load_number: doc.load_number,
+          kind: doc.kind,
+          name: doc.name,
+          created_at: doc.created_at,
+          ...(company ? { company } : {}),
+        };
+      });
       return Response.json(
         {
           ...base,
-          profiles: result(profiles),
+          profiles: profileList,
           documents: result(documents),
+          loadDocuments: formattedLoadDocuments,
           bids: result(bids),
           bookings: result(bookings),
           requests: result(requests),
           notifications: result(notifications),
           loads: result(loads),
+          customerContacts: result(customerContacts),
         },
         { headers: { "Cache-Control": "private, no-store" } },
       );
@@ -139,6 +205,7 @@ export async function GET(request: Request) {
           .limit(200),
       ) || [];
     if (viewRole === "carrier") {
+      const loadWindow = pickupWindow(params.get("pickupFrom"));
       const bids =
         result(
           await db
@@ -157,62 +224,124 @@ export async function GET(request: Request) {
             .order("created_at", { ascending: false })
             .limit(200),
         ) || [];
+      const loadDocuments: PortalLoadDoc[] =
+        profile.role === "carrier" && profile.status === "approved"
+          ? ((result(
+              await db
+                .from("fn_load_documents")
+                .select(LOAD_DOCUMENT_FIELDS)
+                .eq("user_id", user.id)
+                .order("created_at", { ascending: false })
+                .limit(100),
+            ) || []) as PortalLoadDoc[])
+          : [];
       const historyIds = [
         ...new Set([...bids, ...bookings].map((row) => row.load_id)),
       ];
-      const historyRows = historyIds.length
-        ? result(
-            await db.from("fn_loads").select(LOAD_FIELDS).in("id", historyIds),
-          ) || []
-        : [];
-      const historyLoads = historyRows.map((row) =>
-        carrierLoad({ ...row, auto_book: false, carrier_offer_usd: null }),
-      );
       let loads: ReturnType<typeof carrierLoad>[] = [];
+      let historyLoads: ReturnType<typeof carrierLoad>[] = [];
+      let loadVersion: string | undefined;
+      let loadsUnchanged = false;
       if (
         staff ||
         (profile.status === "approved" &&
           profile.highway_status === "verified" &&
           setupMissing(profile, documents, centralToday()).length === 0)
       ) {
-        const rows =
-          result(
-            await db
-              .from("fn_loads")
-              .select(LOAD_FIELDS)
-              .eq("status", "available")
-              .is("reserved_by", null)
-              .gte("updated_at", new Date(Date.now() - 86400000).toISOString())
-              .or(`pickup_date.is.null,pickup_date.gte.${centralToday()}`)
-              .order("pickup_date", { ascending: true })
-              .limit(200),
-          ) || [];
-        loads = rows.map((row) => carrierLoad(row, process.env.PORTAL_AUTO_BOOK_ENABLED === "true"));
+        await syncOpenLoads({ window: loadWindow });
+        const now = Date.now();
+        const today = centralToday();
+        const eligibility = `${carrierEligibilityKey(now, today)}:${loadWindow.from}:${loadWindow.through}`;
+        const version = await readLoadVersion(db, "carrier:*");
+        loadVersion = loadVersionToken("carrier", version, eligibility);
+        if (requestedLoadVersion === loadVersion) {
+          loadsUnchanged = true;
+        } else {
+          const snapshot = await allPortalRowsAtVersion<Record<string, unknown> & { id: string; pickup_date: string | null }>(
+            (afterId) => {
+              const query = db
+                .from("fn_loads")
+                .select(`${LOAD_FIELDS},external_id`, { count: "exact" })
+                .eq("status", "available")
+                .is("reserved_by", null)
+                .gte("updated_at", new Date(now - 86400000).toISOString())
+                .gte("pickup_date", loadWindow.from)
+                .lte("pickup_date", loadWindow.through)
+                .order("id", { ascending: true })
+                .limit(PORTAL_PAGE_SIZE);
+              return afterId ? query.gt("id", afterId) : query;
+            },
+            version,
+            () => readLoadVersion(db, "carrier:*"),
+          );
+          loadVersion = loadVersionToken("carrier", snapshot.version, eligibility);
+          snapshot.rows.sort((a, b) => comparePickupDate(a, b, "asc"));
+          const rates = await taiCarrierRates(
+            snapshot.rows.map((row) => String(row.external_id || "")),
+          ).catch((error) => {
+            console.error("TAI rate lookup failed", error instanceof Error ? error.message : error);
+            return new Map<string, number>();
+          });
+          loads = snapshot.rows.map((row) => ({
+            ...carrierLoad(row, process.env.PORTAL_AUTO_BOOK_ENABLED === "true"),
+            rate_usd: rates.get(String(row.external_id || "")) ?? null,
+          }));
+        }
       }
+      const historyRows = historyIds.length
+        ? result(
+            await db.from("fn_loads").select(LOAD_FIELDS).in("id", historyIds),
+          ) || []
+        : [];
+      historyLoads = historyRows.map((row) =>
+        carrierLoad({ ...row, auto_book: false, carrier_offer_usd: null }),
+      );
       return Response.json(
-        { ...base, documents, requests, bids, bookings, loads, historyLoads },
+        {
+          ...base, documents, loadDocuments, requests, bids, bookings, loads, historyLoads, loadWindow,
+          ...(loadVersion ? { loadVersion, loadsUnchanged } : {}),
+        },
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }
-    const rows =
-      (staff || profile.status === "approved") && profile.customer_account_id
-        ? result(
-            await db
+    let loads: ReturnType<typeof carrierLoad>[] = [];
+    let loadVersion: string | undefined;
+    let loadsUnchanged = false;
+    if ((staff || profile.status === "approved") && profile.customer_account_id) {
+      const scope = `customer:${profile.customer_account_id}`;
+      const version = await readLoadVersion(db, scope);
+      loadVersion = loadVersionToken(scope, version);
+      if (requestedLoadVersion === loadVersion) {
+        loadsUnchanged = true;
+      } else {
+        const snapshot = await allPortalRowsAtVersion<Record<string, unknown> & { id: string; pickup_date: string | null }>(
+          (afterId) => {
+            const query = db
               .from("fn_loads")
-              .select(`${LOAD_FIELDS},external_id,tracking_location,tracking_at`)
+              .select(`${LOAD_FIELDS},external_id,tracking_location,tracking_at`, { count: "exact" })
               .eq("customer_account_id", profile.customer_account_id)
-              .order("pickup_date", { ascending: false })
-              .limit(200),
-          ) || []
-        : [];
-    const loads = rows.map((row) => ({
-      ...carrierLoad({ ...row, auto_book: false, carrier_offer_usd: null }),
-      external_id: (row.external_id as string) || undefined,
-      tracking_location: row.tracking_location,
-      tracking_at: row.tracking_at,
-    }));
+              .order("id", { ascending: true })
+              .limit(PORTAL_PAGE_SIZE);
+            return afterId ? query.gt("id", afterId) : query;
+          },
+          version,
+          () => readLoadVersion(db, scope),
+        );
+        snapshot.rows.sort((a, b) => comparePickupDate(a, b, "desc"));
+        loadVersion = loadVersionToken(scope, snapshot.version);
+        loads = snapshot.rows.map((row) => ({
+          ...carrierLoad({ ...row, auto_book: false, carrier_offer_usd: null }),
+          external_id: (row.external_id as string) || undefined,
+          tracking_location: row.tracking_location as string | null,
+          tracking_at: row.tracking_at as string | null,
+        }));
+      }
+    }
     return Response.json(
-      { ...base, documents, requests, loads },
+      {
+        ...base, documents, requests, loads,
+        ...(loadVersion ? { loadVersion, loadsUnchanged } : {}),
+      },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (e) {
@@ -240,6 +369,10 @@ export async function POST(request: Request) {
     if (action === "initialize") {
       if (!["carrier", "customer"].includes(body.role))
         throw new PortalProblem("Choose a portal.");
+      // app_metadata is server-controlled; a login issued as a customer cannot self-select carrier.
+      const assignedRole = user.app_metadata?.role;
+      if (["carrier", "customer"].includes(assignedRole) && assignedRole !== body.role)
+        throw new PortalProblem(`This login is set up for the ${assignedRole} portal.`, 403);
       result(
         await db
           .from("fn_profiles")
@@ -253,6 +386,17 @@ export async function POST(request: Request) {
             { onConflict: "user_id", ignoreDuplicates: true },
           ),
       );
+    } else if (action === "refresh_loads") {
+      if (!staff) {
+        const p = await requireProfile(user.id, "carrier");
+        const docs = result(
+          await db.from("fn_documents").select(DOCUMENT_CHECK_FIELDS).eq("user_id", user.id),
+        ) || [];
+        if (p.status !== "approved" || p.highway_status !== "verified" ||
+            setupMissing(p, docs, centralToday()).length)
+          throw new PortalProblem("Complete approved carrier setup to view the load board.", 403);
+      }
+      await syncOpenLoads({ window: pickupWindow(body.pickupFrom), force: true });
     } else if (action === "save_profile") {
       const profile = await requireProfile(user.id);
       const company = text(body.company);
@@ -347,6 +491,8 @@ export async function POST(request: Request) {
         details.delivery_date = calendarDate(body.details?.delivery_date);
         if (!details.origin || !details.destination || !details.equipment)
           throw new PortalProblem("Enter origin, destination and equipment.");
+        if (!isTaiTrailerType(details.equipment))
+          throw new PortalProblem("Choose equipment from the TAI trailer type list.");
         if (
           details.delivery_date &&
           details.delivery_date < details.pickup_date
@@ -422,6 +568,46 @@ export async function POST(request: Request) {
           .update({ status: "completed" })
           .eq("id", uuid(body.id)),
       );
+    } else if (action === "add_customer") {
+      // TAI-style: a customer is saved with its contacts, and each contact gets a login.
+      if (!staff) throw new PortalProblem("Agent desk access required.", 403);
+      let input;
+      try {
+        input = parseCustomerInput(body);
+      } catch (e) {
+        if (e instanceof ContactProblem) throw new PortalProblem(e.message);
+        throw e;
+      }
+      const contacts = await provisionCustomer(db, input, {
+        origin: publicOrigin({ headers: request.headers, nextUrl: new URL(request.url) }),
+        send: sendPortalEmail,
+      });
+      const failed = contacts.filter((c) => c.status === "failed" || !c.invited);
+      after(flushNotifications);
+      return Response.json({
+        ok: failed.length === 0,
+        contacts,
+        message: failed.length
+          ? `Saved ${contacts.length - failed.length} of ${contacts.length}. Check the contacts marked below.`
+          : `Saved ${input.company} with ${contacts.length} contact${contacts.length === 1 ? "" : "s"}. Each one was emailed a link to choose a password.`,
+      });
+    } else if (action === "resend_customer_invite") {
+      // Email only: never changes the contact's status, so a suspended login stays suspended.
+      if (!staff) throw new PortalProblem("Agent desk access required.", 403);
+      const email = text(body.email, 254).toLowerCase();
+      const p = result(
+        await db.from("fn_profiles").select("role,status,company,details").eq("email", email).maybeSingle(),
+      ) as { role: string; status: string; company: string; details: Record<string, unknown> } | null;
+      if (!p || p.role !== "customer") throw new PortalProblem("No customer login for that email.", 404);
+      if (p.status === "suspended") throw new PortalProblem("That login is suspended. Re-approve it before sending a login email.");
+      const sent = await sendCustomerInvite(
+        db,
+        { email, name: String(p.details?.contact || email), company: p.company },
+        { origin: publicOrigin({ headers: request.headers, nextUrl: new URL(request.url) }), send: sendPortalEmail },
+      );
+      if (!sent.invited) throw new PortalProblem(sent.message || "The login email could not be sent.", 502);
+      after(flushNotifications);
+      return Response.json({ ok: true, message: `Login email sent to ${email}.` });
     } else if (action === "retry_notifications") {
       if (!staff) throw new PortalProblem("Agent desk access required.", 403);
     } else throw new PortalProblem("Unknown action.");

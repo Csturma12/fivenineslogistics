@@ -11,12 +11,16 @@ export const site = {
   // Verified from Primary Freight LLC ACORD 25 certificate (Cottingham & Butler), policy period 4/12/2026–4/12/2027.
   insurance: "$1M auto liability · $1M/$2M general liability · $4M umbrella · $150K contingent cargo",
   location: "Houston, TX",
-  quotesEmail: "quotes@fivenineslogistics.com",
-  // Role addresses on shipfivenines.com. These are mailto: contacts (visitors write TO them),
-  // so they do not need Resend domain verification — only inbound receiving/forwarding at the mail host.
-  dispatchEmail: "dispatch@shipfivenines.com", // capacity requests
-  onboardingEmail: "onboarding@shipfivenines.com", // carrier onboarding
-  infoEmail: "info@shipfivenines.com", // general questions
+  dot: "U.S. DOT# 2436508",
+  quotesEmail: "dispatch@fivenineslogistics.com",
+  // One public contact address on the fivenineslogistics.com domain. Every mailto: on the site
+  // resolves here so shippers and carriers never see a second domain (anti-phishing / anti-double-brokering).
+  dispatchEmail: "dispatch@fivenineslogistics.com", // capacity requests
+  onboardingEmail: "dispatch@fivenineslogistics.com", // carrier onboarding
+  infoEmail: "dispatch@fivenineslogistics.com", // general questions
+  // Internal inboxes that receive every website/portal notification (quotes, capacity,
+  // applications, document requests, portal access, carrier bids). Never shown publicly.
+  teamInbox: ["dispatch@fivenineslogistics.com", "chriss@primarycompanies.com"],
 }
 
 export type Mode = {
@@ -256,14 +260,14 @@ export const ninesLadder: NinesRow[] = [
   { level: "99%", downtimePerYear: "3 days, 15 hours", tier: "Uncommitted freight" },
   { level: "99.9%", downtimePerYear: "8 hours, 45 minutes", tier: "Premium carriers" },
   { level: "99.99%", downtimePerYear: "52 minutes, 34 seconds", tier: "Managed logistics" },
-  { level: "99.999%", downtimePerYear: "5 minutes, 15 seconds", tier: "Five Nines SLA", highlight: true },
+  { level: "99.999%", downtimePerYear: "5 minutes, 15 seconds", tier: "The standard we work toward", highlight: true },
 ]
 
 export const reliabilityStats = [
-  { value: "99.999%", label: "On-time arrival — the standard we run every load to" },
-  { value: "<1 hr", label: "Answer from dispatch, any hour" },
-  { value: "24/7/365", label: "Control tower coverage" },
-  { value: "0", label: "Tolerance for a quietly missed window" },
+  { value: "99.999%", label: "The standard we work toward. An inspiration, not a measured result." },
+  { value: "24/7", label: "Dispatch access, any hour" },
+  { value: "1", label: "Coordinator who stays with your move" },
+  { value: "4", label: "Constraints confirmed before booking: window, dimensions, value, site" },
 ]
 
 export type Lane = {
@@ -283,6 +287,7 @@ export const lanes: Lane[] = [
 
 export const hubs = [
   { code: "SEA", city: "Seattle" },
+  { code: "OAK", city: "Oakland" },
   { code: "LAX", city: "Los Angeles" },
   { code: "PHX", city: "Phoenix" },
   { code: "STR", city: "Santa Teresa" },
@@ -300,8 +305,12 @@ export const hubs = [
   { code: "MEM", city: "Memphis" },
   { code: "CHI", city: "Chicago" },
   { code: "SDF", city: "Louisville" },
+  { code: "SAV", city: "Savannah" },
+  { code: "CHS", city: "Charleston" },
   { code: "ORF", city: "Norfolk" },
   { code: "EWR", city: "Newark" },
+  { code: "KRN", city: "Kearny" },
+  { code: "STI", city: "Staten Island" },
 ]
 
 export const heroSpec: { label: string; value: string }[] = [
@@ -318,7 +327,7 @@ export const heroSpec: { label: string; value: string }[] = [
 
 export const navLinks = [
   { href: "/who-we-serve", label: "Industries" },
-  { href: "/modes", label: "Modes" },
+  { href: "/capabilities", label: "Modes" },
   { href: "/loads", label: "Load Board" },
   { href: "/carrier-vetting", label: "Vetting" },
   { href: "/consulting", label: "Consulting" },
@@ -328,7 +337,7 @@ export const navLinks = [
 
 export const footerLinks = [
   { href: "/who-we-serve", label: "Who We Serve" },
-  { href: "/modes", label: "Modes" },
+  { href: "/capabilities", label: "Modes" },
   { href: "/loads", label: "Load Board" },
   { href: "/carrier-vetting", label: "Vetting & Fraud Prevention" },
   { href: "/carriers", label: "Carriers" },
@@ -426,15 +435,65 @@ export const sectors: Sector[] = [
       "Scheduled and expedited delivery",
     ],
   },
+  {
+    code: "3PLs, Freight Forwarders & NVOCCs",
+    title: "The specialized domestic execution arm for global moves",
+    description:
+      "Most 3PLs and international forwarders excel at ocean bookings, air freight, or standard dry van—until a client drops an out-of-gauge port transload, a Gulf Coast refinery delivery, or a crane-timed flatbed project on their desk. Backed by Primary Freight LLC (MC# 841023), Five Nines steps in with 100% written non-solicitation protection, blind BOLs, white-label check-calls, and seamless port-to-jobsite execution.",
+    points: [
+      "100% Non-Solicitation Protection & Blind BOLs",
+      "Port of Houston & 20-Gateway Heavy Transload",
+      "Flatbed, Step Deck, RGN & TWIC Drayage",
+      "Direct Slack/Teams & EDI Status Feeds",
+    ],
+  },
+]
+
+/* ---------- Gateway network, grouped by capability ---------- */
+
+export type HubGroup = {
+  id: string
+  title: string
+  codes: string[]
+  capabilities: string[]
+}
+
+export const hubGroups: HubGroup[] = [
+  {
+    id: "port",
+    title: "Port & Heavy Transload Gateways",
+    codes: ["PORT", "HOU", "LAX", "SEA", "NOLA", "MOB", "ORF", "EWR"],
+    capabilities: [
+      "TWIC Drayage",
+      "Overweight Corridor Access",
+      "Container Stripping",
+      "60k-lb Heavy Lift & Overhead Crane Transload",
+    ],
+  },
+  {
+    id: "petrochem",
+    title: "Petrochemical, PFV & Permian Corridors",
+    codes: ["HOU", "BTR", "MID", "DFW", "SAT", "HSL"],
+    capabilities: ["24/7 Hotshot", "Pipe-Staked Flatbeds", "Turnaround Staging Yards"],
+  },
+  {
+    id: "cross-border",
+    title: "Cross-Border & Heavy Industrial Gateways",
+    codes: ["STR", "MEM", "CHI", "SDF", "MAR", "BYH", "PHX"],
+    capabilities: [
+      "Mexico/Canada Heavy-Haul Thru-Trailer & Transload",
+      "Midwest Data Center Corridor Staging",
+    ],
+  },
 ]
 
 /* ---------- Who We Serve page ---------- */
 
 export const whoWeServePage = {
   eyebrow: "Who we serve",
-  heading: "Freight for operations that measure downtime in dollars per minute.",
+  heading: "Logistics support for schedule-critical operations.",
   intro:
-    "Every shipper says their freight is important. The teams we work for can name the exact cost of a missed window, because it's already written into a commissioning schedule, a turnaround plan, or a launch date. That is the freight we're built for.",
+  "We serve data center, industrial, construction and logistics organizations whose shipments are tied to commissioning schedules, plant turnarounds and project milestones. Each move is planned around your timeline, documented end to end and managed by a dedicated dispatch team.",
   closing: {
     heading: "One tolerance for failure, whatever you move.",
     body: "Most of what we move ends up at the same place: a plant with a window that will not move. Refractory brick, a run of alloy pipe, a skid of valves, a transformer for a data hall — it's the same job to us. The same method of procedure, the same asset-first sourcing, and the same reporting apply to every load.",
@@ -475,9 +534,9 @@ export const whoWeServeInputs = {
 
 export const companyPage = {
   eyebrow: "Company",
-  heading: "Plant-floor roots. Logistics experience. A team built on trust.",
+  heading: "Industrial experience. Disciplined logistics execution.",
   intro:
-    "Five Nines Logistics is a 3PL for businesses that need freight handled right—with straight answers, careful planning and accountable execution. Operating as an agent of Primary Freight LLC, we bring together owned capacity, affiliated carriers and trusted partners nationwide and globally to coordinate transportation, specialized services and warehousing around the job.",
+    "Five Nines Logistics is a third-party logistics provider for organizations that require precise planning, clear communication and accountable execution. Operating as an agent of Primary Freight LLC, we bring together owned capacity, affiliated carriers and trusted partners nationwide and globally to coordinate transportation, specialized services and warehousing around the job.",
 }
 
 export const companyModel = {
@@ -493,7 +552,7 @@ export type CompanyValue = {
 export const companyStory: CompanyValue[] = [
   {
     title: "Where we come from",
-    body: "Our roots are on the plant floor. Our founder spent ten years in plant maintenance, specializing in refractory work, followed by ten years coordinating logistics across the lower 48, Alaska, Hawaii, Canada and Mexico.\n\nFive Nines brings that broad experience to a business with strong roots in Texas and the Gulf. We understand both sides of the delivery: doing the work inside the facility and coordinating the freight that supports it.\n\nNow we’re building that team further, with plans to bring aboard experienced drivers our founder has worked with and counts among the most reliable he’s known. Their firsthand knowledge of equipment, routes and delivery-site realities will help shape how we plan and execute each move.",
+    body: "Our roots are on the plant floor. Our founder spent ten years in plant maintenance, specializing in refractory work, followed by ten years coordinating logistics across the lower 48, Alaska, Hawaii, Canada and Mexico.\n\nFive Nines brings that broad experience to a business with strong roots in Texas and the Gulf. We understand both sides of the delivery: doing the work inside the facility and coordinating the freight that supports it.\n\nBacked by 20+ years of combined plant-floor refractory and North American logistics execution, our team pairs field-tested drivers and dedicated assets with a rigorously vetted nationwide carrier network. Their firsthand knowledge of equipment, routes and delivery-site realities shapes how we plan and execute each move.",
   },
   {
     title: "How we're structured",
@@ -501,7 +560,7 @@ export const companyStory: CompanyValue[] = [
   },
   {
     title: "Why 'five nines'",
-    body: "99.999% uptime is the standard mission-critical facilities hold their own systems to. It's the standard your freight partner should meet too. We borrowed the language on purpose — it's the bar we hold every load to, and we'll report against it in the open.",
+    body: "99.999% uptime is the standard mission-critical facilities hold their own systems to. We borrowed the language on purpose. It isn't a measure of our performance. It's the standard we work toward: prepare thoroughly, stay connected and keep every handoff accounted for.",
   },
 ]
 
@@ -523,9 +582,9 @@ export const credentials: Credential[] = [
 
 export const carriersPage = {
   eyebrow: "Carriers",
-  heading: "Haul for Five Nines.",
+  heading: "Partner with Five Nines as a carrier.",
   intro:
-    "We move critical freight for shippers who don't tolerate surprises, which means we need carriers who run the same way. If you keep your equipment tight, your communication tighter, and you show up when you said you would, we want you on the bench.",
+  "Our shippers depend on reliable, well-documented service for time-sensitive freight, and we hold our carrier partners to the same standard. We work with carriers who maintain compliant equipment, communicate proactively and meet committed pickup and delivery times.",
 }
 
 export type CarrierBenefit = {
@@ -569,9 +628,9 @@ export const carrierPartners = {
 
 export const vettingPage = {
   eyebrow: "Vetting & fraud prevention",
-  heading: "We know who's picking up your freight.",
+  heading: "Verified carriers for every shipment.",
   intro:
-    "Freight fraud, double-brokering, and cargo theft are at record highs, and a stolen or re-brokered critical load isn't a claim — it's a missed turnaround window with a crew standing idle. We vet every carrier with Highway and multiple layers on top of it, but the layer that actually protects your freight is the oldest one: we know the people driving it.",
+  "Freight fraud, double-brokering and cargo theft remain significant risks across the industry, and for schedule-critical freight the cost extends well beyond a claim. Every carrier is verified through Highway and additional internal controls, and we maintain direct, established relationships with the people handling your freight.",
 }
 
 export const vettingSignature = {

@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { publicOrigin } from "@/lib/public-origin"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { sendPortalEmail, verifyEmailHtml } from "@/lib/portal-mail"
 import { isAgentDeskEmail } from "@/lib/portal-access-policy"
@@ -39,14 +40,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Choose a valid portal." }, { status: 400 })
   }
   if (requestedRole === "staff" && !isAgentDeskEmail(email)) {
-    return NextResponse.json({ error: "Use your @shipfivenines.com work email for the agent desk." }, { status: 400 })
+    return NextResponse.json({ error: "Use an approved team email for the agent desk." }, { status: 400 })
   }
 
   const role: Role = requestedRole
   const supabase = createAdminClient()
 
   // generateLink(type:signup) creates the (unconfirmed) user AND returns a
-  // confirmation token we email ourselves via Resend — the built-in Supabase
+  // confirmation token we email ourselves via the Gmail mailer — the built-in Supabase
   // mailer only reaches org addresses and is heavily rate-limited.
   const { data: linkData, error: linkErr } = await supabase.auth.admin.generateLink({
     type: "signup",
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
     password,
     options: {
       data: { full_name: fullName },
-      redirectTo: `${req.nextUrl.origin}/auth/confirm`,
+      redirectTo: `${publicOrigin(req)}/auth/confirm`,
     },
   })
 
@@ -88,7 +89,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Could not finish setting up your account. Try again." }, { status: 500 })
   }
 
-  const confirmUrl = `${req.nextUrl.origin}/auth/confirm?token_hash=${hashedToken}&type=signup&next=${encodeURIComponent(
+  const confirmUrl = `${publicOrigin(req)}/auth/confirm?token_hash=${hashedToken}&type=signup&next=${encodeURIComponent(
     role === "staff" ? "/agent-desk" : "/portal/home",
   )}`
 

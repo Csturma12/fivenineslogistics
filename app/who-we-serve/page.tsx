@@ -5,13 +5,13 @@ import { Button } from "@/components/ui/button"
 import { RequestCapacityButton } from "@/components/request-capacity-trigger"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
-import { NetworkCta } from "@/components/network-cta"
+import { UnifiedGatewayNetwork } from "@/components/unified-gateway-network"
 import { sectors, whoWeServePage, whoWeServeInputs, site } from "@/lib/site"
 
 export const metadata: Metadata = {
   title: "Who We Serve | Five Nines Logistics",
   description:
-    "Refractory and plant maintenance, data centers, oil & gas turnarounds, and mission-critical contractors — the operations that measure downtime in dollars per minute. One tolerance for failure, whatever you move.",
+    "Refractory and plant maintenance, PFV distributors, data center EPCs, refinery turnarounds, mission-critical contractors, and 3PLs, forwarders & NVOCCs needing a white-label domestic execution arm. One tolerance for failure, whatever you move.",
 }
 
 export default function WhoWeServePage() {
@@ -19,7 +19,7 @@ export default function WhoWeServePage() {
     <>
       <SiteHeader />
       <main>
-        <section className="hero-grid border-b border-border">
+        <section className="hero-grid border-b border-border" data-hero="who-we-serve">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
             <span className="font-mono text-xs uppercase tracking-wider text-primary">
               {whoWeServePage.eyebrow}
@@ -53,7 +53,11 @@ export default function WhoWeServePage() {
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
             <div className="grid gap-px overflow-hidden rounded-xl border border-border bg-border">
               {sectors.map((sector, i) => (
-                <div key={sector.code} className="bg-card">
+                <div
+                  key={sector.code}
+                  id={sector.code.startsWith("3PL") ? "3pl-partners" : undefined}
+                  className="scroll-mt-24 bg-card"
+                >
                   <div className="grid gap-8 p-6 sm:p-10 lg:grid-cols-[1.4fr_1fr]">
                     <div>
                       <div className="flex items-center gap-3">
@@ -130,7 +134,7 @@ export default function WhoWeServePage() {
           </div>
         </section>
 
-        <NetworkCta />
+        <UnifiedGatewayNetwork />
       </main>
       <SiteFooter />
     </>

@@ -1,12 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { publicOrigin } from "@/lib/public-origin"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { sendPortalEmail } from "@/lib/portal-mail"
+import { site } from "@/lib/site"
+import { authRedirectPath } from "@/lib/portal-auth-routing"
 
-
-// Where new carrier/customer access requests are announced. Temporarily routed to
-// chris@shipfivenines.com while portal email delivery is being sorted out; set the
-// PORTAL_ADMIN_EMAIL env var to override this without a code change.
-const ADMIN_TO = process.env.PORTAL_ADMIN_EMAIL || "chris@shipfivenines.com"
+const ADMIN_TO = site.teamInbox
 
 type Role = "customer" | "carrier"
 
@@ -98,7 +97,7 @@ export async function POST(req: NextRequest) {
     const { data: linkData, error: linkErr } = await supabase.auth.admin.generateLink({
       type: "magiclink",
       email,
-      options: { redirectTo: `${req.nextUrl.origin}/auth/confirm` },
+      options: { redirectTo: `${publicOrigin(req)}/auth/confirm` },
     })
 
     const hashedToken = linkData?.properties?.hashed_token
@@ -109,9 +108,9 @@ export async function POST(req: NextRequest) {
 
     // Point the recipient at our OWN confirm route (SSR token_hash flow),
     // not Supabase's implicit-hash redirect.
-    const confirmUrl = `${req.nextUrl.origin}/auth/confirm?token_hash=${hashedToken}&type=magiclink&next=${encodeURIComponent(
-      "/portal/home",
-    )}`
+    const next = authRedirectPath(typeof body.trackingId === "string"
+      ? "/portal/" + approvedRole + "/track/" + body.trackingId : null)
+    const confirmUrl = `${publicOrigin(req)}/auth/confirm?token_hash=${hashedToken}&type=magiclink&next=${encodeURIComponent(next)}`
 
     const { error: mailErr } = await sendPortalEmail({
       to: [email],
@@ -150,7 +149,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { error: adminMailErr } = await sendPortalEmail({
-    to: [ADMIN_TO],
+      to: [...ADMIN_TO],
     replyTo: email,
     subject: `Portal access request — ${email} (${role})`,
     html: adminEmailHtml({ email, role, fullName, company, requestId }),

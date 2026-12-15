@@ -2,12 +2,13 @@ import Link from "next/link";
 import Image from "next/image";
 import { FiveNinesForged } from "@/components/five-nines-forged";
 import { RequestCapacityTrigger } from "@/components/request-capacity-trigger";
+import { WorkWithUsTrigger } from "@/components/work-with-us-trigger";
 import { site } from "@/lib/site";
 const groups = [
   {
     label: "Capabilities",
     links: [
-      { href: "/modes", label: "Modes & equipment" },
+      { href: "/capabilities", label: "Capabilities & equipment specs" },
       { href: "/consulting", label: "Supply chain consulting" },
       { href: "/request-capacity", label: "Request capacity", panel: true },
     ],
@@ -16,17 +17,19 @@ const groups = [
     label: "Five Nines",
     links: [
       { href: "/company", label: "Our company" },
+      { href: "/company/crew", label: "Our team" },
       { href: "/who-we-serve", label: "Who we serve" },
       { href: "/growth", label: "Our growth" },
-      { href: "/work-with-us", label: "Work with us" },
+      { href: "/work-with-us", label: "Work with us", apply: true },
     ],
   },
   {
-    label: "Partners",
+    label: "Partners & Portals",
     links: [
+      { href: "/portal/customer", label: "Shipper Portal" },
+      { href: "/portal", label: "Carrier Portal" },
       { href: "/carriers", label: "Haul with us" },
-      { href: "/portal", label: "Customer & carrier portal" },
-      { href: "/portal/customer#documents", label: "Request documents" },
+      { href: "/request-documents", label: "Compliance & onboarding" },
     ],
   },
 ];
@@ -63,6 +66,10 @@ export function SiteFooter() {
                     <RequestCapacityTrigger key={link.href} className="footer-link-button">
                       {link.label}
                     </RequestCapacityTrigger>
+                  ) : "apply" in link && link.apply ? (
+                    <WorkWithUsTrigger key={link.href} className="footer-link-button">
+                      {link.label}
+                    </WorkWithUsTrigger>
                   ) : (
                     <Link key={link.href} href={link.href}>
                       {link.label}
@@ -86,16 +93,22 @@ export function SiteFooter() {
         <div className="footer-legal">
           <p>
             Five Nines Logistics is a 3PL and freight brokerage operating
-            as an agent of Primary Freight LLC, MC# 841023. Capacity may be
-            owned, affiliated, or provided through vetted carrier and facility
-            partners. The applicable operating provider is identified in
-            shipment documentation.
+            as an authorized agency of Primary Freight LLC, MC# 841023 / U.S.
+            DOT# 2436508. Every load is arranged under Primary Freight&apos;s
+            established broker authority, BMC-84 surety bond, and national
+            credit standing. Capacity may be owned, affiliated, or provided
+            through vetted carrier and facility partners; the applicable
+            operating provider is identified in shipment documentation.
           </p>
           <div>
             <span>
               © {new Date().getFullYear()} Five Nines Logistics · Houston, Texas
             </span>
-            <span>Authority & insurance documents available on request.</span>
+            <span>
+              <Link href="/request-documents">W-9, COI & authority packet</Link> ·
+              Zero double-brokering policy. ·{" "}
+              <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link>
+            </span>
           </div>
         </div>
       </div>
