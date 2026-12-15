@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { Capacity } from "@/components/capacity"
+import { TruckNeeds } from "@/components/truck-needs"
+import { getTruckNeeds } from "@/lib/truck-needs-data"
 import {
   carriersPage,
   carrierBenefits,
@@ -19,12 +21,16 @@ export const metadata: Metadata = {
     "Run clean, communicate, and show up — and get on the bench for steady, planned freight with dispatch that answers, fair rates, and quick-pay. Partner with Five Nines Logistics.",
 }
 
-export default function CarriersPage() {
+// Open pickups change through the day; rebuild this page at most every five minutes.
+export const revalidate = 300
+
+export default async function CarriersPage() {
+  const truckNeeds = await getTruckNeeds()
   return (
     <>
       <SiteHeader />
       <main>
-        <section className="hero-grid border-b border-border">
+        <section className="hero-grid border-b border-border" data-hero="carriers">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
             <span className="font-mono text-xs uppercase tracking-wider text-primary">
               {carriersPage.eyebrow}
@@ -37,9 +43,18 @@ export default function CarriersPage() {
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button
+                render={<Link href="/portal" />}
+                nativeButton={false}
+                size="lg"
+                className="font-medium"
+              >
+                Carrier Portal & Setup
+              </Button>
+              <Button
                 render={<Link href={`mailto:${site.onboardingEmail}`} />}
                 nativeButton={false}
                 size="lg"
+                variant="outline"
                 className="font-medium"
               >
                 <Mail className="size-4" data-icon="inline-start" />
@@ -58,6 +73,8 @@ export default function CarriersPage() {
             </div>
           </div>
         </section>
+
+        <TruckNeeds needs={truckNeeds} />
 
         <section className="border-b border-border">
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
@@ -109,10 +126,18 @@ export default function CarriersPage() {
               <p className="mt-4 text-pretty leading-relaxed text-muted-foreground">
                 {carrierPartners.body}
               </p>
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                <Button
+                  render={<Link href="/portal" />}
+                  nativeButton={false}
+                  className="font-medium"
+                >
+                  Open Carrier Portal
+                </Button>
                 <Button
                   render={<Link href={`mailto:${site.onboardingEmail}`} />}
                   nativeButton={false}
+                  variant="outline"
                   className="font-medium"
                 >
                   <Mail className="size-4" data-icon="inline-start" />
