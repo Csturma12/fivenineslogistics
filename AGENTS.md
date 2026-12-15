@@ -8,6 +8,61 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+# Five Nines Logistics — Site Guide & Agent Guardrails
+
+Read this file before editing code or opening a PR. (`CLAUDE.md` imports this file via `@AGENTS.md`, so all agents—v0, Claude Code, Codex, Cursor, T3 Code—share these rules.)
+
+## 1. How the site works
+
+- **Stack & hosting:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4. Deployed on **Vercel**. Merging to `main` automatically deploys to production.
+- **Public marketing site:** `/` (homepage + freight lane map), `/capabilities`, `/who-we-serve`, `/carriers`, `/carrier-vetting`, `/request-capacity`, `/request-documents`, `/company`, `/company/crew`, `/consulting`, `/growth`, `/rate-intel`, `/work-with-us`, `/privacy`, `/terms`.
+- **Customer & carrier portal:** `/portal`, `/portal/customer`, `/portal/carrier`, `/portal/home`, `/portal/reset-password`, backed by `/api/portal/*` and `lib/portal-*.ts`.
+- **Staff Agent Desk & TMS bridge:** `/agent-desk`, `/api/tms/loads`, `/api/tms/portal-inbox`. Connects to the separate operations dashboard repo (`Csturma12/primary-freight-dashboard`, hosted on Fly.io).
+- **Branding:** Use `FiveNinesForged` (`components/five-nines-forged.tsx`) for the Five Nines logo lockup and keep styles on the existing tokens in `app/globals.css` and `app/redesign.css`.
+
+## 2. Two separate Supabase projects (do not mix)
+
+| Project | Ref | Env vars | Used for |
+| --- | --- | --- | --- |
+| Website Supabase | `pzupanvsfrgudoghpjpq` | `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Portal Auth, `fn_profiles`, `fn_loads`, `fn_bids`, `fn_bookings`, `fn_notifications`, `fn_requests`, `fn_load_documents`, `fn_company_documents`, private document storage |
+| Operations Supabase | `nonqwidfqrklksjluloz` | `LOADS_SUPABASE_URL`, `LOADS_SUPABASE_SERVICE_ROLE_KEY` | Website runtime reads TAI-synced `shipments` and carrier records. The maintenance script `scripts/backfill-carrier-contacts.mjs` can update carrier records with `--apply`. |
+
+- Never run website migrations on `nonqwidfqrklksjluloz`, and never run operations migrations on `pzupanvsfrgudoghpjpq`.
+- Preserve the legacy source database `gkerqkqrivrnlkoysupu` while migration is incomplete. Do not delete it.
+- Do not deploy `Csturma12/primary-freight-dashboard` to Vercel or copy its code into this repo without explicit approval.
+
+## 3. Hard rules (never break these)
+
+- **Auth & approval:** Signing up is not approval. Portal users only see data when `fn_profiles.status = 'approved'`. A `suspended` account stays blocked.
+- **Customer isolation:** Scope customer data only by a staff-verified `fn_profiles.customer_account_id`. Never match customers by email domain or fuzzy company name.
+- **Carrier isolation:** Carrier load board access requires `status = 'approved'`, `highway_status = 'verified'`, and an empty `setupMissing(...)` result.
+- **Strict field allowlists (never use `select *` for portal responses):**
+  - **Carriers must NEVER see:** customer names, `customer_account_id`, customer `sell` rates, `margin`, internal notes, TAI IDs, or driver details. Always project through `carrierLoad()` in `lib/portal-contract.ts`.
+  - **Customers must NEVER see:** carrier `buy` rates, `margin`, carrier names on uncovered loads, other customers' loads, or internal notes.
+- **Private documents:** Always verify ownership server-side and serve via short-lived signed URLs with `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`.
+- **No fake data or live writes:** Keep sample data out of ordinary signed-in portal sessions. The verified owner can access the sample workspace at `/portal/test` from `/agent-desk`. Obtain explicit owner approval for each action that provisions, resets, or copies real accounts (including `scripts/create-customer-logins.mjs`), sends real email, or writes to TAI. Outbound email uses the Gmail API through `lib/mailer.ts` with `GOOGLE_SA_JSON` and `MAIL_IMPERSONATE`. Treat the legacy `RESEND_API_KEY` as a secret.
+- **Secrets:** Never read, print, commit, probe, or rotate `.env*` files or live keys (`TAI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `LOADS_SUPABASE_SERVICE_ROLE_KEY`, `TMS_INGEST_TOKEN`, `RESEND_API_KEY`, `GOOGLE_SA_JSON`).
+
+## 4. Merging to `main` — do and do not
+
+**DO:**
+1. Branch off the latest `main` (`git fetch origin main && git checkout -b <agent>/<short-task> origin/main`) and open a Pull Request into `main`.
+2. Keep the diff small and focused on the requested task only.
+3. Run required checks locally before opening or merging a PR:
+   - `npm run check` (`tsc --noEmit`)
+   - `npm test` (portal contract, access policy, routing, and upload tests)
+   - `npm run build` whenever routes, Next.js config, or server/client imports change
+4. Verify no `.env*` files, secrets, `console.log` debug statements, or unrelated files are in `git diff`.
+5. Confirm Vercel preview build and GitHub PR checks are green and review comments are resolved before merging.
+
+**DO NOT:**
+- Never push directly to `main` or force-push `main`.
+- Never merge a PR with failing checks, unresolved review comments, or merge conflicts.
+- Never merge database schema migrations, auth/access-control changes, or production env-var changes without explicit owner approval for that specific change.
+- Never bundle unrelated refactors, dependency upgrades, or stale commits from old branches into a PR.
+
+---
+
 # Codex operating mode
 
 Optimize for the smallest correct change and the smallest useful context.

@@ -1,4 +1,5 @@
 "use client";
+import { centralToday } from "@/lib/portal-contract";
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
@@ -154,8 +155,9 @@ const field =
 const label = "mb-1 block font-mono text-[10px] uppercase tracking-[.16em] text-slate-500";
 
 function isoOffset(days: number) {
-  const base = Date.parse(`${centralToday()}T12:00:00Z`);
-  return new Date(base + days * 86_400_000).toISOString().slice(0, 10);
+  const date = new Date(centralToday() + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 function presetRange(preset: Preset): { from: string; to: string } {
