@@ -567,7 +567,7 @@ function Confirmation({ submission, onClose }: { submission: Submission; onClose
           Open Shipper Portal →
         </Link>
         <Link
-          href="/request-documents"
+          href="/request-documents#request"
           onClick={onClose}
           className="rounded border border-navy-foreground/15 bg-navy-foreground/10 px-4 py-2.5 text-xs font-semibold text-navy-foreground transition hover:bg-navy-foreground/15"
         >
