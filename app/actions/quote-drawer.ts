@@ -2,12 +2,14 @@
 
 import { sendMail } from "@/lib/mailer"
 import { site } from "@/lib/site"
+import { saveWebRequest } from "@/lib/web-requests"
 
 export type QuoteMode = "STANDARD-SPOT" | "PROJECT-RFP" | "EMERGENCY-HOTSHOT"
 
 export type QuoteDrawerResult = {
   ok: boolean
   reference: string
+  persisted?: boolean
   message?: string
 }
 
@@ -40,13 +42,12 @@ function rowsHtml(rows: Array<[string, string]>) {
 
 /**
  * Sends the dispatch notification for a Request Capacity drawer submission.
- * The Supabase `loads` insert happens client-side (RLS: anon insert, status = 'quoted');
- * this action is the human-alert path and runs even when Supabase is not configured.
+ * Saves the request to `fn_web_requests` (server-side, service role) and emails dispatch.
+ * Either path alone is enough for the visitor to get a confirmation.
  */
 export async function notifyQuoteDrawer(mode: QuoteMode, formData: FormData): Promise<QuoteDrawerResult> {
   const field = (key: string) => (formData.get(key) as string | null)?.trim() ?? ""
   const reference = field("reference") || `5N-${Math.floor(1000 + Math.random() * 9000)}`
-  const persisted = field("persisted") === "true"
 
   const contactEmail = field("email")
   if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
@@ -75,7 +76,6 @@ export async function notifyQuoteDrawer(mode: QuoteMode, formData: FormData): Pr
       ["Contact", field("name")],
       ["Email", field("email")],
       ["Phone", field("phone")],
-      ["Load board", persisted ? "Posted to Supabase loads as 'quoted'" : "Not persisted (Supabase unavailable)"],
     ]
     subject = `Capacity request ${reference} · ${field("origin")} → ${field("destination")} · ${field("equipment")}`
   } else if (mode === "PROJECT-RFP") {
@@ -113,6 +113,22 @@ export async function notifyQuoteDrawer(mode: QuoteMode, formData: FormData): Pr
     subject = `🚨 LINE-DOWN ${reference} · ${field("lane")} · deadline ${field("deadline")}`
   }
 
+  const persisted = await saveWebRequest({
+    reference,
+    source: "quote-drawer",
+    mode,
+    contactName: field("name") || field("contact"),
+    contactEmail: contactEmail || undefined,
+    contactPhone: field("phone") || undefined,
+    details: Object.fromEntries(
+      [
+        ...rows.filter(([k]) => k !== "Files"),
+        ...(attachments.length ? [["Files", attachments.map((a) => a.filename).join(", ")] as [string, string]] : []),
+      ].filter(([, v]) => v && v !== "—"),
+    ),
+  })
+  rows.push(["Saved to request log", persisted ? "Yes" : "No (database unavailable)"])
+
   const html = `
     <div style="font-family:ui-monospace,Menlo,Consolas,monospace;max-width:640px">
       <div style="display:inline-block;padding:4px 10px;border:1px solid ${mode === "EMERGENCY-HOTSHOT" ? "#ef4444" : "#f59e0b"};color:${mode === "EMERGENCY-HOTSHOT" ? "#b91c1c" : "#b45309"};font-size:12px;letter-spacing:.08em;text-transform:uppercase">${escapeHtml(modeLabel[mode])}</div>
@@ -143,11 +159,12 @@ export async function notifyQuoteDrawer(mode: QuoteMode, formData: FormData): Pr
     return {
       ok: persisted,
       reference,
+      persisted,
       message: persisted
         ? undefined
         : `Something went wrong sending your request. Call 24/7 dispatch at ${site.phone} and we'll log it manually.`,
     }
   }
 
-  return { ok: true, reference }
+  return { ok: true, reference, persisted }
 }

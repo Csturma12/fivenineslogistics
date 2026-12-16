@@ -14,7 +14,7 @@ import {
 import Link from "next/link"
 import { X, TriangleAlert, Zap } from "lucide-react"
 import { notifyQuoteDrawer, type QuoteMode } from "@/app/actions/quote-drawer"
-import { isSupabaseConfigured, newLoadReference, splitCityState, supabase, type LoadInsert } from "@/lib/supabase"
+import { newLoadReference } from "@/lib/supabase"
 import { site } from "@/lib/site"
 import { CityInput } from "@/components/portal/city-field"
 
@@ -181,45 +181,13 @@ export function RequestCapacityDrawer({
     setError(null)
 
     startTransition(async () => {
-      let persisted = false
-
-      if (mode === "STANDARD-SPOT" && isSupabaseConfigured && supabase) {
-        const origin = splitCityState(String(formData.get("origin") ?? ""), "TX")
-        const dest = splitCityState(String(formData.get("destination") ?? ""), "US")
-        const row: LoadInsert = {
-          reference_number: reference,
-          origin_city: origin.city,
-          origin_state: origin.state,
-          dest_city: dest.city,
-          dest_state: dest.state,
-          pickup_window: String(formData.get("pickup") ?? ""),
-          delivery_window: String(formData.get("constraint") ?? ""),
-          constraint_type: String(formData.get("constraint") ?? ""),
-          equipment_type: String(formData.get("equipment") ?? ""),
-          weight_lbs: parseInt(String(formData.get("weight") ?? ""), 10) || 40000,
-          commodity: String(formData.get("commodity") ?? ""),
-          site_requirements: formData.getAll("site_req").map(String),
-          contact_name: String(formData.get("name") ?? ""),
-          contact_email: String(formData.get("email") ?? ""),
-          contact_phone: String(formData.get("phone") ?? ""),
-          status: "quoted", // Immediately visible to authenticated carriers on the load board.
-        }
-        const { error: insertError } = await supabase.from("loads").insert([row])
-        if (insertError) {
-          console.log("[quote-drawer] Supabase insert failed:", insertError.message)
-        } else {
-          persisted = true
-        }
-      }
-
-      formData.set("persisted", String(persisted))
       const result = await notifyQuoteDrawer(mode, formData)
       if (!result.ok) {
         setError(result.message ?? `Something went wrong. Call ${site.phone}.`)
         return
       }
       form.reset()
-      setSubmission({ reference: result.reference, mode, persisted })
+      setSubmission({ reference: result.reference, mode, persisted: Boolean(result.persisted) })
     })
   }
 
@@ -548,7 +516,7 @@ function Confirmation({ submission, onClose }: { submission: Submission; onClose
   return (
     <div className="space-y-4 py-6" role="status">
       <div className="inline-block rounded border border-status-ok-dark/30 bg-status-ok-dark/10 px-3 py-1 font-mono text-xs uppercase text-status-ok-dark">
-        Status: {submission.persisted ? "Received & posted to board" : "Received by dispatch"} · Ref #{submission.reference}
+        Status: {submission.persisted ? "Received & logged" : "Received by dispatch"} · Ref #{submission.reference}
       </div>
       <h3 className="text-2xl font-bold text-navy-foreground">
         {emergency ? "Dispatch has been paged." : "Your move is on the board."}

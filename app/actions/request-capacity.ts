@@ -2,6 +2,7 @@
 
 import { sendMail } from "@/lib/mailer"
 import { site } from "@/lib/site"
+import { saveWebRequest } from "@/lib/web-requests"
 
 const LEAD_INBOX = site.teamInbox
 
@@ -90,6 +91,21 @@ export async function submitRequestCapacity(
       </div>
     </div>`
 
+  const persisted = await saveWebRequest({
+    reference: ticket,
+    source: "request-capacity",
+    mode: requestType,
+    contactName: name,
+    contactEmail: email,
+    contactPhone: phone || undefined,
+    company,
+    details: Object.fromEntries(
+      [...rows.filter(([k]) => !["Ticket", "Contact", "Company", "Email", "Phone"].includes(k)), ["Lane details", details]].filter(
+        ([, v]) => v && v !== "—",
+      ),
+    ),
+  })
+
   try {
     await sendMail({
       fromName: "Five Nines Dispatch",
@@ -100,6 +116,7 @@ export async function submitRequestCapacity(
     })
   } catch (error) {
     console.error("[request-capacity] send failed:", error instanceof Error ? error.message : error, { ticket })
+    if (persisted) return { status: "success", ticket }
     return {
       status: "error",
       message: "Something went wrong sending your request. Call 24/7 dispatch and we'll log it manually.",
