@@ -31,6 +31,39 @@ async function driverTrackingStatus(loadNumber: string, userId: string) {
   }
 }
 
+const TRACKING_HOSTS = ["macropoint-lite.com", "macropoint.com"]
+
+function trustedTrackingUrl(value: unknown) {
+  if (typeof value !== "string") return null
+  try {
+    const url = new URL(value.trim())
+    const host = url.hostname.toLowerCase()
+    if (url.protocol !== "https:") return null
+    return TRACKING_HOSTS.some((allowed) => host === allowed || host.endsWith("." + allowed)) ? url.toString() : null
+  } catch {
+    return null
+  }
+}
+
+async function publicTrackingLink(loadNumber: string, userId: string) {
+  const key = process.env.TAI_API_KEY?.trim()
+  if (!key || !allowPortalTaiRead(userId)) return null
+  try {
+    const url = new URL("/PublicApi/Shipping/v2/Shipments/" + encodeURIComponent(loadNumber),
+      process.env.TAI_BASE_URL || "https://primaryfreightllc.taicloud.net")
+    const response = await fetch(url, { headers: { "x-api-key": key, Accept: "application/json" },
+      redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000) })
+    if (!response.ok) return null
+    const data = await response.json()
+    const refs: { referenceType?: unknown; value?: unknown }[] = Array.isArray(data?.shipmentReferenceNumbers)
+      ? data.shipmentReferenceNumbers : []
+    const ref = refs.find((r) => typeof r?.referenceType === "string" && r.referenceType.trim().toLowerCase() === "third party tracking link public")
+    return trustedTrackingUrl(ref?.value)
+  } catch {
+    return null
+  }
+}
+
 export async function ShipmentTracking({ role, id }: { role: "customer" | "carrier"; id: string }) {
   if (!/^\d{1,18}$/.test(id)) notFound()
   let shipment
@@ -56,8 +89,12 @@ export async function ShipmentTracking({ role, id }: { role: "customer" | "carri
     if (error instanceof PortalProblem && [403, 404].includes(error.status)) notFound()
     throw error
   }
-  const providerUrl = /^https:\/\//i.test(shipment.tracking || "") ? shipment.tracking : null
-  const driverStatus = providerUrl || !shipment.shipment_id ? null : await driverTrackingStatus(String(shipment.shipment_id), userId)
+  const storedUrl = /^https:\/\//i.test(shipment.tracking || "") ? shipment.tracking : null
+  const loadNumber = shipment.shipment_id ? String(shipment.shipment_id) : null
+  const [macroPointUrl, driverStatus] = loadNumber
+    ? await Promise.all([publicTrackingLink(loadNumber, userId), driverTrackingStatus(loadNumber, userId)])
+    : [null, null]
+  const providerUrl = macroPointUrl || storedUrl
   const location = shipment.current_location?.trim()
   const origin = [shipment.from_city, shipment.from_state].filter(Boolean).join(", ") || "Origin pending"
   const destination = [shipment.to_city, shipment.to_state].filter(Boolean).join(", ") || "Destination pending"
@@ -142,15 +179,18 @@ export async function ShipmentTracking({ role, id }: { role: "customer" | "carri
               {providerUrl ? (
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
                   <p className="text-sm text-slate-600">
-                    Follow live carrier GPS progress via the external tracking link.
+                    {macroPointUrl
+                      ? "Follow live GPS progress for this load on MacroPoint."
+                      : "Follow live carrier GPS progress via the external tracking link."}
                   </p>
                   <a
                     href={providerUrl}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#12345a] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#174e83]"
                   >
-                    Open carrier tracking
+                    {macroPointUrl ? "Open live tracking" : "Open carrier tracking"}
+                    <span className="sr-only"> (opens in a new tab)</span>
                     <ExternalLink className="size-4" aria-hidden="true" />
                   </a>
                 </div>
