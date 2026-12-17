@@ -1,4 +1,5 @@
 import { PortalProblem } from "@/lib/portal-contract";
+import { attachLiveTracking } from "@/lib/portal-live-tracking";
 import { failure, portalIdentity, profileFor } from "@/lib/portal-service";
 import {
   attachLoadDocuments,
@@ -57,7 +58,9 @@ export async function GET(request: Request) {
             to: params.get("to") || undefined,
             refType,
             ref: params.get("ref") || undefined,
-          }).then(attachLoadDocuments)
+          })
+            .then(attachLoadDocuments)
+            .then((rows) => attachLiveTracking(rows, user.id))
         : Promise.resolve([]),
       staff && role !== "carrier" ? listCustomerNames() : Promise.resolve(undefined),
     ]);

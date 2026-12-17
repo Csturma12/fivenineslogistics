@@ -9,6 +9,7 @@ import { PortalProblem } from "@/lib/portal-contract"
 import { portalIdentity, requireProfile } from "@/lib/portal-service"
 import { carrierTrackingShipment, customerShipment } from "@/lib/portal-shipments"
 import { allowPortalTaiRead } from "@/lib/portal-tai-read-limit"
+import { publicTrackingLink } from "@/lib/portal-live-tracking"
 
 async function driverTrackingStatus(loadNumber: string, userId: string) {
   const unavailable = "Live tracking is temporarily unavailable."
@@ -28,39 +29,6 @@ async function driverTrackingStatus(loadNumber: string, userId: string) {
     return status ? "Live driver tracking: " + status : "A live driver-tracking session is active for this load."
   } catch {
     return unavailable
-  }
-}
-
-const TRACKING_HOSTS = ["macropoint-lite.com", "macropoint.com"]
-
-function trustedTrackingUrl(value: unknown) {
-  if (typeof value !== "string") return null
-  try {
-    const url = new URL(value.trim())
-    const host = url.hostname.toLowerCase()
-    if (url.protocol !== "https:") return null
-    return TRACKING_HOSTS.some((allowed) => host === allowed || host.endsWith("." + allowed)) ? url.toString() : null
-  } catch {
-    return null
-  }
-}
-
-async function publicTrackingLink(loadNumber: string, userId: string) {
-  const key = process.env.TAI_API_KEY?.trim()
-  if (!key || !allowPortalTaiRead(userId)) return null
-  try {
-    const url = new URL("/PublicApi/Shipping/v2/Shipments/" + encodeURIComponent(loadNumber),
-      process.env.TAI_BASE_URL || "https://primaryfreightllc.taicloud.net")
-    const response = await fetch(url, { headers: { "x-api-key": key, Accept: "application/json" },
-      redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000) })
-    if (!response.ok) return null
-    const data = await response.json()
-    const refs: { referenceType?: unknown; value?: unknown }[] = Array.isArray(data?.shipmentReferenceNumbers)
-      ? data.shipmentReferenceNumbers : []
-    const ref = refs.find((r) => typeof r?.referenceType === "string" && r.referenceType.trim().toLowerCase() === "third party tracking link public")
-    return trustedTrackingUrl(ref?.value)
-  } catch {
-    return null
   }
 }
 

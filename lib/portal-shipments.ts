@@ -26,6 +26,8 @@ export type PortalShipment = {
   /** A POD exists in TAI or was uploaded by the carrier through the portal. */
   podOnFile: boolean
   uploads: { pod: number; invoice: number }
+  /** Public MacroPoint link from TAI, when one exists. */
+  liveTrackingUrl?: string | null
 }
 
 export type LoadDocumentKind = "pod" | "invoice"

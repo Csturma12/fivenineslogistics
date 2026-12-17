@@ -12,6 +12,7 @@ import {
   Loader2,
   MapPin,
   Plus,
+  Radio,
   Receipt,
   Search,
   X,
@@ -26,6 +27,24 @@ import type {
 import { uploadDocument } from "@/lib/portal-upload-client";
 import { Empty, Panel } from "./workspace-ui";
 import { CustomerShipmentDialog, type ShipmentAction } from "./customer-shipment-actions";
+
+function LiveTrackingLink({ shipment, compact }: { shipment: PortalShipment; compact?: boolean }) {
+  if (!shipment.liveTrackingUrl) return null;
+  return (
+    <a
+      href={shipment.liveTrackingUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={"Live tracking for load " + shipment.loadNumber + " on MacroPoint (opens in a new tab)"}
+      className={`inline-flex items-center gap-1.5 rounded-md bg-[#12345a] px-2.5 text-xs font-medium text-white hover:bg-[#1768b2] ${
+        compact ? "min-h-8 py-1" : "min-h-9 px-3 py-1.5"
+      }`}
+    >
+      <Radio className="size-3.5" aria-hidden="true" />
+      Live tracking
+    </a>
+  );
+}
 
 function LoadDocButton({
   kind,
@@ -636,6 +655,7 @@ export function ShipmentBoard({
                             <MapPin className="size-3.5 text-[#1768b2]" aria-hidden="true" />
                             Track load
                           </Link>
+                          <LiveTrackingLink shipment={s} />
                           {carrierView ? (
                             (["pod", "invoice"] as const).map((kind) => (
                               <LoadDocButton
@@ -828,6 +848,7 @@ export function ShipmentBoard({
                                 >
                                   Track load
                                 </Link>
+                                <LiveTrackingLink shipment={s} compact />
                                 {(["pod", "invoice"] as const).map((kind) => (
                                   <LoadDocButton
                                     key={kind}
@@ -868,6 +889,7 @@ export function ShipmentBoard({
                               >
                                 Track load
                               </Link>
+                              <LiveTrackingLink shipment={s} compact />
                               {(["Documents", "View invoice"] as const).map((action) => (
                                 <button
                                   type="button"
