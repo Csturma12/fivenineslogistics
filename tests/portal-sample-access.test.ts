@@ -1,3 +1,4 @@
+import "./server-only-shim";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -102,7 +103,7 @@ test("alternate staff portals show load facts without transactional forms or act
     assert.match(html, /Read-only staff view/);
     assert.match(html, /Houston/);
     assert.match(html, /Return to your account portal/);
-    assert.doesNotMatch(html, /<form\b|>Bid<|Send bid|Accept counteroffer|Auto-book at this offer|Confirm reservation|Enter a load|Request POD|Request invoice|Setup &amp; profile|Company profile/);
+    assert.doesNotMatch(html, /<form\b|>Bid<|>Submit bid<|Send bid|Accept counteroffer|Auto-book at this offer|Confirm reservation|Enter a load|Request POD|Request invoice|Setup &amp; profile|Company profile/);
   }
 });
 
@@ -112,6 +113,6 @@ test("matching staff portals retain their existing action controls", () => {
     data.staff = true;
     const html = renderToStaticMarkup(createElement(PortalWorkspace, { previewData: data, initialRole: profileRole }));
     assert.doesNotMatch(html, /Read-only staff view/);
-    assert.match(html, profileRole === "carrier" ? />Bid<\/button>/ : /Enter a load/);
+    assert.match(html, profileRole === "carrier" ? />Submit bid<\/button>/ : /Enter a load/);
   }
 });
