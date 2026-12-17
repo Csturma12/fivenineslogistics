@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin"
-import { DOCUMENT_BUCKET, PortalProblem, uuid } from "@/lib/portal-contract"
+import { PortalProblem } from "@/lib/portal-contract"
 import { failure, portalIdentity, requireProfile, result } from "@/lib/portal-service"
 import { customerShipment } from "@/lib/portal-shipments"
 import { customerFileKind, type CustomerFile } from "@/lib/customer-shipment-documents"
@@ -45,20 +45,8 @@ export async function GET(request: Request) {
       return new Response(null, { status: 303, headers: { ...privateHeaders, Location: download.href } })
     }
 
-    if (params.has("pod")) {
-      const doc = result(await db.from("fn_load_documents").select("path").eq("id", uuid(params.get("pod")))
-        .eq("load_number", shipment.shipment_id).eq("kind", "pod").maybeSingle())
-      if (!doc) throw new PortalProblem("Document not found.", 404)
-      const signed = result(await db.storage.from(DOCUMENT_BUCKET).createSignedUrl(doc.path, 60))
-      return new Response(null, { status: 303, headers: { ...privateHeaders, Location: signed!.signedUrl } })
-    }
-
-    const [uploads, pods] = await Promise.all([
-      db.from("fn_documents").select("id,name").eq("user_id", user.id)
-        .like("path", `${user.id}/shipment-${shipment.id}-%/%`).order("created_at"),
-      db.from("fn_load_documents").select("id,name").eq("load_number", shipment.shipment_id)
-        .eq("kind", "pod").order("created_at"),
-    ])
+    const uploads = await db.from("fn_documents").select("id,name").eq("user_id", user.id)
+      .like("path", `${user.id}/shipment-${shipment.id}-%/%`).order("created_at")
     const files: CustomerFile[] = []
     for (const file of attachments) {
       const kind = customerFileKind(file?.type)
@@ -67,8 +55,6 @@ export async function GET(request: Request) {
     }
     for (const doc of result(uploads) ?? [])
       files.push({ name: doc.name, kind: "document", href: "/api/portal/documents?id=" + doc.id })
-    for (const doc of result(pods) ?? [])
-      files.push({ name: doc.name, kind: "document", href: base + "&pod=" + doc.id })
     return Response.json({ files }, { headers: privateHeaders })
   } catch (error) {
     return failure(error)

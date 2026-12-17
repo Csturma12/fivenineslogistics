@@ -59,7 +59,8 @@ export async function GET(request: Request) {
             refType,
             ref: params.get("ref") || undefined,
           })
-            .then(attachLoadDocuments)
+            // Customers see POD status from TAI only; carrier portal uploads stay internal.
+            .then((rows) => (role === "customer" ? rows : attachLoadDocuments(rows)))
             .then((rows) => attachLiveTracking(rows, user.id))
         : Promise.resolve([]),
       staff && role !== "carrier" ? listCustomerNames() : Promise.resolve(undefined),
