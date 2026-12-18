@@ -54,5 +54,5 @@ test("carrier board exposes pickup date, exact equipment types and the bid actio
   assert.match(html, /2099-01-04 through 2099-01-17/);
   assert.match(html, /Flatbed · 48 ft/);
   assert.match(html, /Dry van · 53 ft/);
-  assert.match(html, />Bid<\/button>/);
+  assert.match(html, />Submit bid<\/button>/);
 });
