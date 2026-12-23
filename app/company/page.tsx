@@ -14,6 +14,7 @@ export const metadata: Metadata = {
   title: "Who We Are | Five Nines Logistics",
   description:
     "Built on ten years in plant maintenance and ten years coordinating logistics across all 50 states, Canada and Mexico. Five Nines is growing a team grounded in experience and trusted driver relationships.",
+  alternates: { canonical: "/company" },
 }
 
 export default function CompanyPage() {

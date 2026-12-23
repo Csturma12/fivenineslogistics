@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: "Rate Intelligence — Five Nines Logistics",
   description:
     "Best-fit lane rates benchmarked across timeframes against market reports and your own company history.",
+  alternates: { canonical: "/rate-intel" },
 }
 
 export default function RateIntelPage() {
