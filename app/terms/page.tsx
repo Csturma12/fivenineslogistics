@@ -81,6 +81,39 @@ const sections: LegalSection[] = [
     ),
   },
   {
+    id: "text-messaging",
+    title: "Text messaging terms",
+    body: (
+      <>
+        <p>
+          Five Nines Logistics sends text messages to shippers and carriers who opt in, such as pickup and
+          delivery updates, load and document requests, and portal sign-in codes. You can opt in by providing
+          your mobile number and checking the text-message consent box on our forms or portal, or by telling our
+          team directly. Consent is not a condition of doing business with us.
+        </p>
+        <ul className="flex list-disc flex-col gap-2 pl-5">
+          <li>Message frequency varies based on your shipment and account activity.</li>
+          <li>Message and data rates may apply.</li>
+          <li>
+            Reply <strong className="text-foreground">STOP</strong> to cancel. You will receive one final message
+            confirming you have been unsubscribed.
+          </li>
+          <li>
+            Reply <strong className="text-foreground">HELP</strong> for help, or contact {email} or {site.phone}.
+          </li>
+          <li>Wireless carriers are not liable for delayed or undelivered messages.</li>
+        </ul>
+        <p>
+          We do not share your mobile number or text messaging consent with third parties for marketing. See our{" "}
+          <a href="/privacy#text-messaging" className="text-primary underline underline-offset-4">
+            Privacy Policy
+          </a>
+          .
+        </p>
+      </>
+    ),
+  },
+  {
     id: "content",
     title: "Documents and content",
     body: (
@@ -144,7 +177,7 @@ export default function TermsPage() {
     <LegalPage
       eyebrow="Legal"
       title="Terms of Service"
-      effectiveDate="November 22, 2026"
+      effectiveDate="December 23, 2026"
       intro={
         <p>
           The ground rules for using our website and portals. Shipment-specific terms always live in your rate
