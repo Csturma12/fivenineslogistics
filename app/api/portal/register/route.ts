@@ -3,6 +3,7 @@ import { publicOrigin } from "@/lib/public-origin"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { sendPortalEmail, verifyEmailHtml } from "@/lib/portal-mail"
 import { isAgentDeskEmail } from "@/lib/portal-access-policy"
+import { SMS_CONSENT_TEXT, SMS_CONSENT_VERSION, normalizeUsPhone } from "@/lib/sms-consent"
 
 type Role = "customer" | "carrier" | "staff"
 
@@ -29,6 +30,15 @@ export async function POST(req: NextRequest) {
   const requestedRole = body.role
   const fullName = clean(body.fullName)
   const company = clean(body.company)
+  const smsOptIn = body.smsOptIn === true
+  const phone = normalizeUsPhone(body.phone)
+
+  if (smsOptIn && !phone) {
+    return NextResponse.json(
+      { error: "Enter a valid US mobile number to receive text messages, or uncheck the box." },
+      { status: 400 },
+    )
+  }
 
   if (!isEmail(email)) {
     return NextResponse.json({ error: "Enter a valid work email." }, { status: 400 })
@@ -82,7 +92,23 @@ export async function POST(req: NextRequest) {
   // Role/company only pick the portal view. Staff access is always derived
   // from the verified Auth email; this metadata does not grant access.
   const { error: metaErr } = await supabase.auth.admin.updateUserById(userId, {
-    app_metadata: { role, company: company ?? (role === "staff" ? "Five Nines Logistics" : role === "carrier" ? "Your authority" : "Your account") },
+    app_metadata: {
+      role,
+      company: company ?? (role === "staff" ? "Five Nines Logistics" : role === "carrier" ? "Your authority" : "Your account"),
+      phone,
+      sms_consent: smsOptIn
+        ? {
+            opted_in: true,
+            phone,
+            consented_at: new Date().toISOString(),
+            text_version: SMS_CONSENT_VERSION,
+            text: SMS_CONSENT_TEXT,
+            source: "portal_signup",
+            ip: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+            user_agent: req.headers.get("user-agent")?.slice(0, 300) ?? null,
+          }
+        : { opted_in: false },
+    },
   })
   if (metaErr) {
     console.error("[v0] register metadata error:", metaErr.message)
