@@ -36,6 +36,10 @@ const sections: LegalSection[] = [
             consultation, document or job forms: name, company, email, phone and role.
           </li>
           <li>
+            <strong className="text-foreground">Text messaging consent</strong>: your mobile number and the date,
+            time and method you agreed to receive texts from us.
+          </li>
+          <li>
             <strong className="text-foreground">Shipment details</strong> such as origin, destination, dates,
             commodity, dimensions, weights and special handling notes.
           </li>
@@ -114,6 +118,47 @@ const sections: LegalSection[] = [
           </li>
           <li>When required by law, regulation, subpoena or to protect the rights and safety of others.</li>
         </ul>
+        <p>
+          All of the above categories exclude text messaging originator opt-in data and consent; this
+          information will not be shared with any third parties.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "text-messaging",
+    title: "Text messaging (SMS)",
+    body: (
+      <>
+        <p>
+          If you give us your mobile number and agree to receive text messages, we use it only to send
+          shipment, load and account notifications, such as pickup and delivery updates, document requests and
+          portal sign-in codes. Message frequency varies. Message and data rates may apply.
+        </p>
+        <p>
+          <strong className="text-foreground">
+            No mobile information will be shared with third parties or affiliates for marketing or promotional
+            purposes.
+          </strong>{" "}
+          Text messaging originator opt-in data and consent are never shared with, sold or rented to any third
+          party. Our SMS provider processes your number only to deliver our messages on our behalf.
+        </p>
+        <p>
+          Reply <strong className="text-foreground">STOP</strong> at any time to stop receiving texts, or{" "}
+          <strong className="text-foreground">HELP</strong> for help. You can also contact us at{" "}
+          <a href={`mailto:${email}`} className="text-primary underline underline-offset-4">
+            {email}
+          </a>{" "}
+          or{" "}
+          <a href={site.phoneHref} className="text-primary underline underline-offset-4">
+            {site.phone}
+          </a>
+          . See our{" "}
+          <a href="/terms#text-messaging" className="text-primary underline underline-offset-4">
+            text messaging terms
+          </a>
+          .
+        </p>
       </>
     ),
   },
@@ -185,7 +230,7 @@ export default function PrivacyPage() {
     <LegalPage
       eyebrow="Legal"
       title="Privacy Policy"
-      effectiveDate="November 22, 2026"
+      effectiveDate="December 23, 2026"
       intro={
         <p>
           Shippers and carriers trust us with freight details, documents and contacts. Here is exactly what we

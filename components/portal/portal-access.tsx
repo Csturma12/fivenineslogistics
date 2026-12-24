@@ -18,6 +18,7 @@ import { createClient } from "@/lib/supabase/client"
 import { RequestCapacityTrigger } from "@/components/request-capacity-trigger"
 import { isAgentDeskEmail } from "@/lib/portal-access-policy"
 import { portalLoginEmail } from "@/lib/portal-username"
+import { SMS_CONSENT_TEXT, normalizeUsPhone } from "@/lib/sms-consent"
 
 type Role = "customer" | "carrier" | "staff"
 type Mode = "signin" | "register"
@@ -86,6 +87,8 @@ export function PortalSignIn({ role, trackingId }: { role: Role; trackingId?: st
   const [password, setPassword] = useState("")
   const [fullName, setFullName] = useState("")
   const [company, setCompany] = useState("")
+  const [phone, setPhone] = useState("")
+  const [smsOptIn, setSmsOptIn] = useState(false)
   const [status, setStatus] = useState<Status>("idle")
   const [error, setError] = useState("")
 
@@ -113,10 +116,15 @@ export function PortalSignIn({ role, trackingId }: { role: Role; trackingId?: st
   }
 
   async function handleRegister() {
+    if (smsOptIn && !normalizeUsPhone(phone)) {
+      setStatus("error")
+      setError("Enter a valid US mobile number to receive text messages, or uncheck the box.")
+      return
+    }
     const response = await fetch("/api/portal/register", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email, password, role, fullName, company }),
+      body: JSON.stringify({ email, password, role, fullName, company, phone, smsOptIn }),
     })
     const data = (await response.json()) as { outcome?: string; error?: string }
     if (!response.ok) {
@@ -411,6 +419,46 @@ export function PortalSignIn({ role, trackingId }: { role: Role; trackingId?: st
                       />
                     </label>
                   )}
+                </div>
+              )}
+
+              {mode === "register" && (
+                <div className="flex flex-col gap-3 rounded-lg border border-border bg-background p-3">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                      Mobile number{" "}
+                      <span className="text-muted-foreground/50">{smsOptIn ? "· required for texts" : "· optional"}</span>
+                    </span>
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel-national"
+                      required={smsOptIn}
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                      placeholder="(205) 555-0123"
+                      className="min-h-11 rounded-lg border border-input bg-background px-3 py-2 text-base text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-ring focus:ring-2 focus:ring-ring/30 sm:text-sm"
+                    />
+                  </label>
+                  <label className="flex items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={smsOptIn}
+                      onChange={(event) => setSmsOptIn(event.target.checked)}
+                      className="mt-0.5 size-4 shrink-0 accent-[color:var(--primary)]"
+                    />
+                    <span className="text-xs leading-relaxed text-muted-foreground">
+                      {SMS_CONSENT_TEXT} See our{" "}
+                      <Link href="/privacy" target="_blank" className="text-primary underline underline-offset-2">
+                        Privacy Policy
+                      </Link>{" "}
+                      and{" "}
+                      <Link href="/terms" target="_blank" className="text-primary underline underline-offset-2">
+                        Terms of Use
+                      </Link>
+                      .
+                    </span>
+                  </label>
                 </div>
               )}
 
