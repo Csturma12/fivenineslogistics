@@ -16,6 +16,7 @@ export const metadata: Metadata = {
   title: "Watch Us Grow | Five Nines Logistics",
   description:
     "Follow the Five Nines Logistics roadmap as we build the brand, team, assets, systems, partnerships, and operating footprint behind an experienced freight practice.",
+  alternates: { canonical: "/growth" },
 }
 
 const availableNow = [

@@ -28,6 +28,7 @@ export const metadata: Metadata = {
     "Five Nines Logistics | Critical Freight. Every Handoff Accounted For.",
   description:
     "Freight coordination for data centers, plant maintenance, construction and international shippers. Houston-based expertise. Nationwide and global partner capacity. 24/7 dispatch.",
+  alternates: { canonical: "/" },
 };
 const heroTrust = [
   "MC# 841023 / DOT# 2436508",

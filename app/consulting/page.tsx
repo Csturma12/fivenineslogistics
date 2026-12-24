@@ -4,7 +4,7 @@ import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { ConsultationForm } from "@/components/consultation-form"
 
-export const metadata: Metadata = { title: "Supply Chain Consulting | Five Nines Logistics", description: "Practical, no-cost freight audits, delay analysis, risk reviews, and route consultations from Five Nines Logistics." }
+export const metadata: Metadata = { title: "Supply Chain Consulting | Five Nines Logistics", description: "Practical, no-cost freight audits, delay analysis, risk reviews, and route consultations from Five Nines Logistics.", alternates: { canonical: "/consulting" } }
 
 const services = [
   { title: "Freight cost audit", Icon: BarChart3, input: "Recent freight invoices, lanes, and accessorials", output: "A short list of billing leakage, mode mismatches, and realistic savings opportunities" },

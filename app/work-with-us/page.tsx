@@ -21,6 +21,7 @@ export const metadata: Metadata = {
   title: "Work With Us | Careers at Five Nines Logistics",
   description:
     "Build with a growing Houston freight practice. Freight agents, owner-operators with no ceiling on growth, in-house accounting, and operations roles—accepting interest now.",
+  alternates: { canonical: "/work-with-us" },
 }
 
 const roles = [
