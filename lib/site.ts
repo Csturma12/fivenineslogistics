@@ -11,7 +11,7 @@ export const site = {
   // Verified from Primary Freight LLC ACORD 25 certificate (Cottingham & Butler), policy period 4/12/2026–4/12/2027.
   insurance: "$1M auto liability · $1M/$2M general liability · $4M umbrella · $150K contingent cargo",
   location: "Houston, TX",
-  dot: "U.S. DOT# 2436508",
+  dot: "U.S. DOT# 2444544",
   quotesEmail: "dispatch@fivenineslogistics.com",
   // One public contact address on the fivenineslogistics.com domain. Every mailto: on the site
   // resolves here so shippers and carriers never see a second domain (anti-phishing / anti-double-brokering).

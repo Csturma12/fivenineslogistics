@@ -23,15 +23,15 @@ const organizationSchema = {
   telephone: "+1-205-842-3755",
   email: "dispatch@fivenineslogistics.com",
   description:
-    "Mission-critical industrial freight brokerage and 3PL specializing in data center switchgear, refinery turnarounds, PFV, heavy haul, and port drayage. Operating as an authorized agency of Primary Freight LLC (MC# 841023 / U.S. DOT# 2436508).",
+    "Mission-critical industrial freight brokerage and 3PL specializing in data center switchgear, refinery turnarounds, PFV, heavy haul, and port drayage. Operating as an authorized agency of Primary Freight LLC (MC# 841023 / U.S. DOT# 2444544).",
   identifier: [
     { "@type": "PropertyValue", propertyID: "MC Number", value: "MC# 841023" },
-    { "@type": "PropertyValue", propertyID: "USDOT Number", value: "2436508" },
+    { "@type": "PropertyValue", propertyID: "USDOT Number", value: "2444544" },
   ],
   parentOrganization: {
     "@type": "Organization",
     name: "Primary Freight LLC",
-    description: "Licensed freight broker authority (MC# 841023 / U.S. DOT# 2436508) under which Five Nines Logistics operates as an authorized agency.",
+    description: "Licensed freight broker authority (MC# 841023 / U.S. DOT# 2444544) under which Five Nines Logistics operates as an authorized agency.",
   },
   address: {
     "@type": "PostalAddress",

@@ -15,7 +15,7 @@ const packets: Record<Audience, { title: string; blurb: string; documents: strin
     documents: [
       "W-9 (Primary Freight LLC)",
       "Certificate of Insurance (ACORD 25) — auto, GL, umbrella, contingent cargo",
-      "FMCSA broker authority — MC# 841023 / U.S. DOT# 2436508",
+      "FMCSA broker authority — MC# 841023 / U.S. DOT# 2444544",
       "BMC-84 surety bond certificate",
       "Five Nines agency authorization letter",
       "Mutual non-solicitation & blind-BOL agreement (3PL / forwarder partners)",

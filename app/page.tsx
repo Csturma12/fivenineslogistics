@@ -31,7 +31,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 const heroTrust = [
-  "MC# 841023 / DOT# 2436508",
+  "MC# 841023 / DOT# 2444544",
   "1-Hour Spot Quote SLA",
   "TWIC & Plant-PPE Verified Network",
   "Zero Double-Brokering Policy",
