@@ -94,7 +94,7 @@ export function SiteFooter() {
           <p>
             Five Nines Logistics is a 3PL and freight brokerage operating
             as an authorized agency of Primary Freight LLC, MC# 841023 / U.S.
-            DOT# 2436508. Every load is arranged under Primary Freight&apos;s
+            DOT# 2444544. Every load is arranged under Primary Freight&apos;s
             established broker authority, BMC-84 surety bond, and national
             credit standing. Capacity may be owned, affiliated, or provided
             through vetted carrier and facility partners; the applicable

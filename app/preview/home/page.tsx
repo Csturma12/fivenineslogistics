@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 const credentials = [
   { label: "Broker authority", value: "Primary Freight LLC" },
-  { label: "MC / DOT", value: "MC# 841023 · DOT# 2436508" },
+  { label: "MC / DOT", value: "MC# 841023 · DOT# 2444544" },
   { label: "Surety bond", value: "BMC-84 held by Primary Freight LLC" },
   { label: "Base of operations", value: "Houston, Texas" },
 ];

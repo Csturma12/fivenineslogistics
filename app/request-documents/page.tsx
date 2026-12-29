@@ -11,7 +11,7 @@ import { carrierRequirements, site, vettingLayers } from "@/lib/site"
 export const metadata: Metadata = {
   title: "Compliance & Onboarding | Five Nines Logistics",
   description:
-    "Request the W-9, Certificate of Insurance, FMCSA authority (MC# 841023 / DOT# 2436508), BMC-84 bond, and onboarding packet for Five Nines Logistics, an authorized agency of Primary Freight LLC. Carrier onboarding and zero double-brokering policy.",
+    "Request the W-9, Certificate of Insurance, FMCSA authority (MC# 841023 / DOT# 2444544), BMC-84 bond, and onboarding packet for Five Nines Logistics, an authorized agency of Primary Freight LLC. Carrier onboarding and zero double-brokering policy.",
   alternates: { canonical: "/request-documents" },
 }
 
@@ -42,7 +42,7 @@ const credentials: Array<[string, string]> = [
   ["Operating model", "Freight brokerage & 3PL · authorized agency"],
   ["Broker authority", "Primary Freight LLC"],
   ["MC number", "MC# 841023"],
-  ["U.S. DOT number", "2436508"],
+  ["U.S. DOT number", "2444544"],
   ["Surety", "BMC-84 broker bond"],
   ["Insurance", site.insurance],
   ["Base of operations", site.location],
@@ -62,7 +62,7 @@ export default function RequestDocumentsPage() {
             </h1>
             <p className="mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-muted-foreground">
               Five Nines Logistics operates as an authorized agency of Primary Freight LLC (MC# 841023 / U.S.
-              DOT# 2436508). That gives your AP, risk and vendor-setup teams an established national counterparty
+              DOT# 2444544). That gives your AP, risk and vendor-setup teams an established national counterparty
               with a BMC-84 bond, full insurance, and credit history—and gives you one Houston dispatch desk
               accountable for every load.
             </p>
