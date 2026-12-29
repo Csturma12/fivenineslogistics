@@ -18,6 +18,7 @@ export const metadata: Metadata = {
   title: "Carrier Vetting & Fraud Prevention | Five Nines Logistics",
   description:
     "We vet every carrier with Highway plus multiple layers on top — and on critical loads we know roughly 75% of the drivers by name. We speak to the driver, dispatcher, and owner before assigning a critical load.",
+  alternates: { canonical: "/carrier-vetting" },
 }
 
 export default function CarrierVettingPage() {

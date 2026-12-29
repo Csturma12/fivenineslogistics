@@ -12,6 +12,7 @@ export const metadata: Metadata = {
   title: "Compliance & Onboarding | Five Nines Logistics",
   description:
     "Request the W-9, Certificate of Insurance, FMCSA authority (MC# 841023 / DOT# 2436508), BMC-84 bond, and onboarding packet for Five Nines Logistics, an authorized agency of Primary Freight LLC. Carrier onboarding and zero double-brokering policy.",
+  alternates: { canonical: "/request-documents" },
 }
 
 const authorityAdvantages = [

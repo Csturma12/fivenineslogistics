@@ -19,6 +19,7 @@ export const metadata: Metadata = {
   title: "Haul for Five Nines | Carriers & Partners",
   description:
     "Run clean, communicate, and show up — and get on the bench for steady, planned freight with dispatch that answers, fair rates, and quick-pay. Partner with Five Nines Logistics.",
+  alternates: { canonical: "/carriers" },
 }
 
 // Open pickups change through the day; rebuild this page at most every five minutes.

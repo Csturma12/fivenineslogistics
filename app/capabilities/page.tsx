@@ -22,6 +22,7 @@ export const metadata: Metadata = {
   title: "Capabilities & Equipment Specs | Five Nines Logistics",
   description:
     "Flatbed, step deck, RGN heavy haul, hotshot, port drayage and transload, crane and rigging, ocean, LTL, and warehousing — with an equipment engineering reference so you can verify legal tolerances before you quote. Authorized agency of Primary Freight LLC (MC# 841023).",
+  alternates: { canonical: "/capabilities" },
 };
 
 export default function ModesPage() {

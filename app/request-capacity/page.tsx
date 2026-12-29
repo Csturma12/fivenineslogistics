@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: "Request Capacity — Five Nines Logistics",
   description:
     "Tell Five Nines Logistics what needs to move, where it is going and when it needs to arrive. Connect with a freight coordinator for capacity and pricing.",
+  alternates: { canonical: "/request-capacity" },
 };
 
 export default function RequestCapacityPage() {

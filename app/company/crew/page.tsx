@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   title: "Meet the Crew | Five Nines Logistics",
   description:
     "The people behind Five Nines Logistics: plant-floor experience applied to critical freight planning and dispatch.",
+  alternates: { canonical: "/company/crew" },
 }
 
 const roles = [

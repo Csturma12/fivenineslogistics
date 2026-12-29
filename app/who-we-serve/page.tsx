@@ -12,6 +12,7 @@ export const metadata: Metadata = {
   title: "Who We Serve | Five Nines Logistics",
   description:
     "Refractory and plant maintenance, PFV distributors, data center EPCs, refinery turnarounds, mission-critical contractors, and 3PLs, forwarders & NVOCCs needing a white-label domestic execution arm. One tolerance for failure, whatever you move.",
+  alternates: { canonical: "/who-we-serve" },
 }
 
 export default function WhoWeServePage() {
